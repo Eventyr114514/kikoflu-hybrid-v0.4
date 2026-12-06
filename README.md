@@ -4,7 +4,7 @@
 
 # KikoFlu Hybrid V0.4
 
-**FLU V0.4 · Windows 本地音声库客户端**
+**FluH V0.4 · Windows 本地音声库客户端**
 
 **asmr.one 在线 · Kikoeru 本地建库 · 局域网共享**
 
@@ -19,7 +19,7 @@
 
 ## 它是什么
 
-**KikoFlu Hybrid V0.4**（应用内简称 **FLU V0.4**）是一个 Windows 音声客户端：既能连接 **asmr.one（常说的 one 站）** 浏览和播放作品，也能把电脑上的音声文件夹建成自己的本地库。名字里的“Hybrid”指在线与本地两种用法可以在同一个客户端里并存。
+**KikoFlu Hybrid V0.4**（简称 **FluH V0.4**）是一个 Windows 音声客户端：既能连接 **asmr.one（常说的 one 站）** 浏览和播放作品，也能把电脑上的音声文件夹建成自己的本地库。名字里的“Hybrid”指在线与本地两种用法可以在同一个客户端里并存。
 
 原版 KikoFlu 已经支持 asmr.one 和自建 Kikoeru 服务器。本改版保留这些能力，并补上了原版没有的一套本地使用方式：
 
@@ -135,9 +135,9 @@ Windows 便携包已经带好 Kikoeru。
 
 ### 便携版使用步骤
 
-1. 下载 `FLU V0.4_预发布.zip`。
-2. 解压到普通目录，例如 `D:\FLU V0.4`，不要放在 `Program Files` 等需要管理员权限的位置。
-3. 双击 `启动 FLU V0.4.bat`。
+1. 下载 Release 中的 Windows 便携包。
+2. 解压到普通目录，例如 `D:\FluH V0.4`，不要放在 `Program Files` 等需要管理员权限的位置。
+3. 双击包内的启动脚本。
 4. 首次启动后进入「设置 → 本地音声库」，添加你自己的音声目录。
 5. 等待 Kikoeru 完成索引，回到首页刷新。
 
