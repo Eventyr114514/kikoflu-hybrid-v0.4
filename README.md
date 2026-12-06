@@ -10,6 +10,7 @@
 
 基于 [@pa-jesusf](https://github.com/pa-jesusf) 的 [KikoFlu](https://github.com/pa-jesusf/KikoFlu) 二次开发。  
 非官方改版，不代表上游项目。
+本人知识储备有限，99%都是用deepseek帮忙做的，随缘更新
 
 ![status](https://img.shields.io/badge/status-V0.4-2ea44f)
 ![platform](https://img.shields.io/badge/platform-Windows%20x64-0078d4)
