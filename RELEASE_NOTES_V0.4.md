@@ -1,5 +1,7 @@
-# FLU V0.4 变更记录
+# KikoFlu Hybrid V0.4 变更记录
 
+- 项目名：KikoFlu Hybrid V0.4
+- 应用内简称：FLU V0.4
 - 版本：`0.4.0+400`
 - 日期：2026-12-06
 - 平台重点：Windows x64

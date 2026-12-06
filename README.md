@@ -1,26 +1,25 @@
-<div align="center">
-  <img src="assets/icons/app_icon_opaque.png" alt="FLU V0.4" width="120" height="120">
+<p align="center">
+  <img src="assets/icons/app_icon_opaque.png" alt="KikoFlu Hybrid V0.4" width="120" height="120">
+</p>
 
-  # kikoflu—自用改版V0.4
+# KikoFlu Hybrid V0.4
 
-  **FLU V0.4 · Windows 本地音声库客户端**
+**FLU V0.4 · Windows 本地音声库客户端**
 
-  **asmr.one 在线 · Kikoeru 本地建库 · 局域网共享**
+**asmr.one 在线 · Kikoeru 本地建库 · 局域网共享**
 
-  基于 [@pa-jesusf](https://github.com/pa-jesusf) 的 [KikoFlu](https://github.com/pa-jesusf/KikoFlu) 二次开发。  
-  非官方改版，不代表上游项目。
+基于 [@pa-jesusf](https://github.com/pa-jesusf) 的 [KikoFlu](https://github.com/pa-jesusf/KikoFlu) 二次开发。  
+非官方改版，不代表上游项目。
 
-  ![status](https://img.shields.io/badge/status-V0.4-2ea44f)
-  ![platform](https://img.shields.io/badge/platform-Windows%20x64-0078d4)
-  ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
-
-</div>
+![status](https://img.shields.io/badge/status-V0.4-2ea44f)
+![platform](https://img.shields.io/badge/platform-Windows%20x64-0078d4)
+![license](https://img.shields.io/badge/license-GPL--3.0-blue)
 
 ---
 
 ## 它是什么
 
-FLU 是一个 Windows 音声客户端：既能连接 **asmr.one（常说的 one 站）** 浏览和播放作品，也能把电脑上的音声文件夹建成自己的本地库。
+**KikoFlu Hybrid V0.4**（应用内简称 **FLU V0.4**）是一个 Windows 音声客户端：既能连接 **asmr.one（常说的 one 站）** 浏览和播放作品，也能把电脑上的音声文件夹建成自己的本地库。名字里的“Hybrid”指在线与本地两种用法可以在同一个客户端里并存。
 
 原版 KikoFlu 已经支持 asmr.one 和自建 Kikoeru 服务器。本改版保留这些能力，并补上了原版没有的一套本地使用方式：
 
@@ -65,7 +64,7 @@ FLU 是一个 Windows 音声客户端：既能连接 **asmr.one（常说的 one 
 
 > 本改版没有重写播放器、字幕、下载、搜索和翻译。下面只列原版没有、或者本改版做成不同使用方式的部分。
 
-| 功能 | 原版 KikoFlu | FLU V0.4 |
+| 功能 | 原版 KikoFlu | KikoFlu Hybrid V0.4 |
 |---|---|---|
 | asmr.one 在线浏览 / 播放 | 支持 | 保留 |
 | 连接自建 Kikoeru | 支持，需要自己准备服务器并填写地址 | Windows 便携包内置 Kikoeru，添加目录即可建库 |
@@ -230,6 +229,6 @@ RELEASE_NOTES_V0.4.md
 
 <div align="center">
 
-**FLU V0.4** · 本地库、asmr.one、局域网，三种用法都在一个客户端里。
+**KikoFlu Hybrid V0.4** · 本地库、asmr.one、局域网，三种用法都在一个客户端里。
 
 </div>

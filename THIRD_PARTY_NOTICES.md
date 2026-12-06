@@ -1,6 +1,6 @@
 # 第三方组件与许可证说明
 
-本仓库是 [KikoFlu](https://github.com/pa-jesusf/KikoFlu) 的非官方修改版，按 **GNU General Public License v3.0** 分发。完整的项目许可证见仓库根目录的 [LICENSE](LICENSE)。
+KikoFlu Hybrid V0.4 是 [KikoFlu](https://github.com/pa-jesusf/KikoFlu) 的非官方修改版，按 **GNU General Public License v3.0** 分发。完整的项目许可证见仓库根目录的 [LICENSE](LICENSE)。
 
 本说明用于列出主要第三方组件及其许可证归属。它不是法律意见；具体权利义务以各项目随附的许可证原文为准。
 
