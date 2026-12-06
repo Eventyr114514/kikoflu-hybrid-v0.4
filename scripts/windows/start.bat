@@ -1,15 +1,15 @@
 @echo off
-rem FLU adaptive launcher (ASCII only to avoid codepage issues)
-rem Order: find Kikoeru next to the app -> read its real port -> start it if closed -> start FLU.
+rem FluH adaptive launcher (ASCII only to avoid codepage issues)
+rem Order: find Kikoeru next to the app -> read its real port -> start it if closed -> start FluH.
 rem Port is never assumed: it is read from Kikoeru\config\config.json so a user who
 rem changed listenPort does not get a second, empty server started on 18889.
 setlocal enabledelayedexpansion
 
 set "HERE=%~dp0"
-set "FLU=%HERE%..\..\KikoFlu.exe"
-if not exist "%FLU%" set "FLU=%HERE%..\FLU.exe"
-if not exist "%FLU%" (
-  echo [FLU] client exe not found near %HERE%
+set "CLIENT=%HERE%..\..\KikoFlu.exe"
+if not exist "%CLIENT%" set "CLIENT=%HERE%..\KikoFlu.exe"
+if not exist "%CLIENT%" (
+  echo [FluH] client exe not found near %HERE%
   pause
   exit /b 1
 )
@@ -27,12 +27,12 @@ if defined KIKOERU (
     )
   )
 )
-if not defined PORT set "PORT=18889"
+if not defined PORT set "PORT=18891"
 
 if defined KIKOERU (
   netstat -ano | findstr /r /c:":%PORT% .*LISTENING" >nul 2>&1
   if errorlevel 1 (
-    echo [FLU] starting local library service on port %PORT% ...
+    echo [FluH] starting local library service on port %PORT% ...
     if exist "%KIKOERU%\ensure_kikoeru.bat" (
       call "%KIKOERU%\ensure_kikoeru.bat"
     ) else (
@@ -40,11 +40,11 @@ if defined KIKOERU (
     )
     timeout /t 3 /nobreak >nul
   ) else (
-    echo [FLU] local library service already listening on port %PORT%
+    echo [FluH] local library service already listening on port %PORT%
   )
 ) else (
-  echo [FLU] Kikoeru folder not found, client will run in online-only mode
+  echo [FluH] Kikoeru folder not found, client will run in online-only mode
 )
 
-start "" "%FLU%"
+start "" "%CLIENT%"
 exit /b 0

@@ -616,7 +616,7 @@ class LocalSourceService {
   /// 开关局域网访问：只改 `blockRemoteConnection`，需要时重启服务生效。
   ///
   /// 关掉时服务只监听本机，手机连不进来；这个开关要重启服务才会生效。
-  /// 当前实现会结束所有 kikoeru-express.exe 再按原方式拉起，多个 FLU
+  /// 当前实现会结束所有 kikoeru-express.exe 再按原方式拉起，多个 FluH
   /// 目录同时开时请注意：切换会连带影响别的实例。
   Future<bool> setLanAccess(bool enabled) async {
     final file = serverConfigFile();

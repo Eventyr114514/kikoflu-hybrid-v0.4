@@ -23,20 +23,22 @@ class UpdateChannel {
 
 /// 更新检测。
 ///
-/// 双通道：原作者仓库 + 本作仓库。目前只启用原作者通道——
-/// 本作还没上传 GitHub，`_myRepoApi` 留着空串，等仓库建好填上即可。
+/// 本作发布版只检查自己的仓库；原作者通道保留为禁用状态，
+/// 避免把上游版本误当成 FluH 的更新。
 class UpdateService {
-  /// 本版基于的上游版本；原作者发新版时提示「上游有更新」，而不是误报本作有新版本。
+  /// 本版基于的上游版本。
   static const String baseProjectVersion = '3.8.2';
 
   static const String _originalApi =
-      'https://api.github.com/repos/Meteor-Sage/KikoFlu/releases/latest';
+      'https://api.github.com/repos/pa-jesusf/KikoFlu/releases/latest';
   static const String _originalRelease =
-      'https://github.com/Meteor-Sage/KikoFlu/releases/latest';
+      'https://github.com/pa-jesusf/KikoFlu/releases/latest';
 
-  /// 自己的仓库：上传后把这两行填上，通道自动生效。
-  static const String _myRepoApi = '';
-  static const String _myRepoRelease = '';
+  /// 本作仓库。
+  static const String _myRepoApi =
+      'https://api.github.com/repos/Eventyr114514/kikoflu-hybrid-v0.4/releases/latest';
+  static const String _myRepoRelease =
+      'https://github.com/Eventyr114514/kikoflu-hybrid-v0.4/releases/latest';
 
   static const String _keyLastCheckedVersion = 'last_checked_version';
   static const String _keyLastNotifiedVersion = 'last_notified_version';
@@ -49,12 +51,6 @@ class UpdateService {
   Future<List<UpdateChannel>> _channels() async {
     final packageInfo = await PackageInfo.fromPlatform();
     return [
-      UpdateChannel(
-        name: '原作者',
-        apiUrl: _originalApi,
-        releaseUrl: _originalRelease,
-        compareAgainst: () => baseProjectVersion,
-      ),
       if (_myRepoApi.isNotEmpty)
         UpdateChannel(
           name: '本作',
@@ -62,6 +58,14 @@ class UpdateService {
           releaseUrl: _myRepoRelease,
           compareAgainst: () => packageInfo.version,
         ),
+      // 保留原作者通道的定义，但发布版不拿上游版本提示本作更新。
+      UpdateChannel(
+        name: '原作者',
+        apiUrl: _originalApi,
+        releaseUrl: _originalRelease,
+        compareAgainst: () => baseProjectVersion,
+        enabled: false,
+      ),
     ];
   }
 

@@ -1,18 +1,18 @@
 @echo off
-rem FLU first-run helper (ASCII only). Safe to run repeatedly.
+rem FluH first-run helper (ASCII only). Safe to run repeatedly.
 setlocal enabledelayedexpansion
 
 echo ============================================
-echo  FLU V0.3 - first run check
+echo  FluH V0.4 - first run check
 echo ============================================
 
-set "PORT=18889"
+set "PORT=18891"
 set "ROOT=%~dp0..\.."
 set "KIKO=%ROOT%\Kikoeru"
 
 if not exist "%KIKO%\kikoeru-express.exe" (
   echo [x] Kikoeru server not found at %KIKO%
-  echo     Expected layout:  FLU\FLU.exe  +  FLU\Kikoeru\kikoeru-express.exe
+  echo     Expected layout:  KikoFlu.exe  +  Kikoeru\kikoeru-express.exe
   goto :end
 )
 echo [ok] Kikoeru found
@@ -32,7 +32,7 @@ if errorlevel 1 (
 
 echo.
 echo Adding firewall rule for TCP %PORT% (needs admin, failure is OK)
-netsh advfirewall firewall add rule name="FLU Local Library %PORT%" dir=in action=allow protocol=TCP localport=%PORT% >nul 2>&1
+netsh advfirewall firewall add rule name="FluH Local Library %PORT%" dir=in action=allow protocol=TCP localport=%PORT% >nul 2>&1
 if errorlevel 1 (
   echo [!] firewall rule not added - right click this file and "Run as administrator"
 ) else (

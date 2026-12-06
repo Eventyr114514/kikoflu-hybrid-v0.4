@@ -36,7 +36,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  std::wstring title = L"FLU V" +
+  std::wstring title = L"FluH V" +
                        std::to_wstring(FLUTTER_VERSION_MAJOR) + L"." +
                        std::to_wstring(FLUTTER_VERSION_MINOR);
   int patch = FLUTTER_VERSION_PATCH;

@@ -294,7 +294,7 @@ class _LanShareScreenState extends State<LanShareScreen> {
                     '2）在手机端 KikoFlu 的登录页「服务器地址」里，填下面识别出的地址；\n'
                     '3）账号密码填下面这一组——它是这台电脑上 Kikoeru 的账号，'
                     '不是 Windows 开机账号，也不是 one 站账号；\n'
-                    '4）电脑这边保持本机 Kikoeru 服务在跑（通常就是 FLU 开着），'
+                    '4）电脑这边保持本机 Kikoeru 服务在跑（通常就是 FluH 开着），'
                     '并在「局域网共享」页把开关打开。',
                     style: TextStyle(fontSize: 13, height: 1.8),
                   ),

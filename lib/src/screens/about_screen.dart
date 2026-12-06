@@ -19,13 +19,14 @@ class AboutScreen extends ConsumerStatefulWidget {
 
 class _AboutScreenState extends ConsumerState<AboutScreen> {
   static final Uri _repoUri =
-      Uri.parse('https://github.com/Meteor-Sage/Kikoeru-Flutter');
+      Uri.parse('https://github.com/pa-jesusf/KikoFlu');
 
-  /// 二次开发仓库：还没上传，先留位置，上传后把 URL 填进来即可。
-  static const String _myRepoUrl = '';
+  /// 本作仓库；仓库创建后保持这个地址即可。
+  static const String _myRepoUrl =
+      'https://github.com/Eventyr114514/kikoflu-hybrid-v0.4';
   static const String _baseProjectVersion = '3.8.2';
-  static const String _originalAuthor = 'Meteor-Sage';
-  static const String _maintainerName = 'FLU 项目';
+  static const String _originalAuthor = 'pa-jesusf';
+  static const String _maintainerName = 'FluH 项目';
   late final Future<_AboutData> _aboutFuture;
 
   @override
@@ -206,16 +207,10 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                     SettingsListTile(
                       icon: Icons.link,
                       iconColor: primaryColor,
-                      title: '我的仓库',
-                      subtitle: _myRepoUrl.isEmpty
-                          ? '尚未发布（上传 GitHub 后填在这里）'
-                          : _myRepoUrl,
-                      trailing: _myRepoUrl.isEmpty
-                          ? null
-                          : const Icon(Icons.open_in_new),
-                      onTap: _myRepoUrl.isEmpty
-                          ? null
-                          : () => _openUrl(_myRepoUrl),
+                      title: '本作仓库',
+                      subtitle: _myRepoUrl,
+                      trailing: const Icon(Icons.open_in_new),
+                      onTap: () => _openUrl(_myRepoUrl),
                     ),
                   ],
                 ),

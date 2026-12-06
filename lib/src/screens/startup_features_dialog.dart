@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'lan_share_settings_screen.dart';
 import 'local_library_settings_screen.dart';
 
-/// 每次启动 FLU 时出现的功能总览。
+/// 每次启动 FluH 时出现的功能总览。
 ///
 /// 这里只负责「告诉用户有什么、去哪儿设置」，不再把首次使用引导塞进登录页。
 /// 首次开启局域网的引导在 [LanShareSettingsScreen] 的开关里。
@@ -51,7 +51,7 @@ class StartupFeaturesDialog extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('FLU 功能一览', style: TextStyle(fontWeight: FontWeight.w800)),
+                const Text('FluH 功能一览', style: TextStyle(fontWeight: FontWeight.w800)),
                 const SizedBox(height: 3),
                 Text(
                   '这些服务可以现在设置，也可以之后在「设置」里改。',
