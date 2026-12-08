@@ -22,11 +22,8 @@ class UiSettingsScreen extends ConsumerWidget {
         icon: Icons.format_list_numbered,
         value: pageSize,
         options: [
-          for (final value in [20, 40, 60, 100])
-            RadioOption(
-              value: value,
-              title: Text(value.toString()),
-            ),
+          for (final value in PageSizeNotifier.availableSizes)
+            RadioOption(value: value, title: Text(value.toString())),
         ],
         onChanged: (value) {
           ref.read(pageSizeProvider.notifier).updatePageSize(value);

@@ -34,6 +34,7 @@ class ReviewProgressDialog {
     int? currentRating,
     String? title,
     bool showLoading = false,
+    bool showPlaylistAction = true,
     int? workId,
     String? workTitle,
   }) async {
@@ -89,7 +90,8 @@ class ReviewProgressDialog {
                               minButtonSize: 32,
                             ),
                             const Spacer(),
-                            if (workId != null &&
+                            if (showPlaylistAction &&
+                                workId != null &&
                                 workTitle != null &&
                                 isOfficialServer)
                               IconButton(
@@ -281,7 +283,8 @@ class ReviewProgressDialog {
                           minButtonSize: 28,
                         ),
                         const Spacer(),
-                        if (workId != null &&
+                        if (showPlaylistAction &&
+                            workId != null &&
                             workTitle != null &&
                             isOfficialServer)
                           IconButton(

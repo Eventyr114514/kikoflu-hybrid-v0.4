@@ -1,6 +1,7 @@
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
+import 'dart:io';
 import 'log_service.dart';
 
 class StorageService {
@@ -17,6 +18,61 @@ class StorageService {
 
     // Initialize SharedPreferences
     _prefs = await SharedPreferences.getInstance();
+    await _migrateLegacyPrefs();
+  }
+
+  /// 新版 Windows runner 的 ProductName 变了，SharedPreferences 会落到新的
+  /// 命名空间。旧版 KikoFlu 的设置（本地库目录、本地源账号、代理等）还在
+  /// `%APPDATA%\\com.meteor\\KikoFlu` 下，这里做一次只补缺的迁移。
+  static Future<void> _migrateLegacyPrefs() async {
+    try {
+      final appData = Platform.environment['APPDATA'];
+      if (appData == null || appData.isEmpty) return;
+      final legacy = File(
+        '$appData\\com.meteor\\KikoFlu\\shared_preferences.json',
+      );
+      if (!legacy.existsSync()) return;
+      final raw = jsonDecode(legacy.readAsStringSync());
+      if (raw is! Map) return;
+      var copied = 0;
+      for (final entry in raw.entries) {
+        final legacyKey = entry.key.toString();
+        if (!legacyKey.startsWith('flutter.')) continue;
+        var key = legacyKey.substring('flutter.'.length);
+        // 旧文件里还有一层误写的前缀，跳过，避免写入
+        // `local_source_force_offline` 的变体。
+        if (key.startsWith('flutter.')) continue;
+        if (key.isEmpty) continue;
+        // setPrefix 会自动补 `flu.v04.`（发布包），因此这里用业务键判断。
+        if (_prefs.containsKey(key)) continue;
+        final value = entry.value;
+        if (value is String) {
+          await _prefs.setString(key, value);
+        } else if (value is bool) {
+          await _prefs.setBool(key, value);
+        } else if (value is int) {
+          await _prefs.setInt(key, value);
+        } else if (value is double) {
+          await _prefs.setDouble(key, value);
+        } else if (value is List) {
+          await _prefs.setStringList(
+            key,
+            value.map((e) => e.toString()).toList(growable: false),
+          );
+        } else {
+          continue;
+        }
+        copied++;
+      }
+      if (copied > 0) {
+        LogService.instance.info(
+          '已迁移旧版 FLU 偏好 $copied 项',
+          tag: 'Storage',
+        );
+      }
+    } catch (e) {
+      LogService.instance.warning('迁移旧版 FLU 偏好失败: $e', tag: 'Storage');
+    }
   }
 
   // Settings

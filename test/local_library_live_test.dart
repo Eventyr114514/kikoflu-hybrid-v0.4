@@ -7,14 +7,9 @@ import 'package:kikoeru_flutter/src/services/local_library_service.dart';
 /// 真机取证：用线上真实云端文件树（经代理抓取）+ 本地真实音声库，
 /// 跑 LocalLibraryService.matchCloudTrack，确认真实链路能命中本地文件。
 void main() {
-  final treePath = Platform.environment['FLU_TEST_TREE_JSON'] ?? '';
-  final root = Platform.environment['FLU_TEST_LIBRARY_ROOT'] ?? '';
-
   test('线上 RJ01707990 文件树 -> 本地库命中', () async {
-    if (treePath.isEmpty || root.isEmpty) {
-      print('未设置 FLU_TEST_TREE_JSON / FLU_TEST_LIBRARY_ROOT，跳过');
-      return;
-    }
+    const treePath = r'D:\Tool\tmp\rj01707990-tree.json';
+    const root = r'D:\Adobe After Effects 2023\Ae\sound\26 ASMR';
 
     final raw = jsonDecode(File(treePath).readAsStringSync());
     final audios = <dynamic>[];

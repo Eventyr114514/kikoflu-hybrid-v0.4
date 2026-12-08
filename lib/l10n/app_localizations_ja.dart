@@ -3672,4 +3672,74 @@ class SJa extends S {
 
   @override
   String get playlistDisplayFormatList => 'リスト';
+
+  @override
+  String get localSubtitleBadge => 'ローカル字幕';
+
+  @override
+  String get onlineSubtitleBadge => 'オンライン字幕';
+
+  @override
+  String get localSourceBadge => 'ローカル音源';
+
+  @override
+  String get onlineCardFooterColor => 'オンライン音源カードの背景色';
+
+  @override
+  String get onlineCardFooterColorDesc => 'ローカル音源がないオンライン作品に使う背景色';
+
+  @override
+  String get localCardFooterColor => 'ローカル音源カードの背景色';
+
+  @override
+  String get localCardFooterColorDesc => 'ローカル音源で再生できる作品に使う背景色';
+
+  @override
+  String get cardFooterColorPink => 'ピンク';
+
+  @override
+  String get cardFooterColorLightBlue => 'ライトブルー';
+
+  @override
+  String get cardFooterColorLightGreen => 'ライトグリーン';
+
+  @override
+  String get cardFooterColorLightYellow => 'ライトイエロー';
+
+  @override
+  String get cardFooterColorLightPurple => 'ライトパープル';
+
+  @override
+  String get cardFooterColorBlack => 'ブラック';
+
+  @override
+  String get cardFooterColorWhite => 'ホワイト';
+
+  @override
+  String get cardFooterPresetNeutral => 'ニュートラル';
+
+  @override
+  String get cardFooterPresetPrimary => 'メインカラー';
+
+  @override
+  String get cardFooterPresetSecondary => 'サブカラー';
+
+  @override
+  String get cardFooterPresetTertiary => 'ターシャリカラー';
+
+  @override
+  String get cardFooterColorAutoHint =>
+      'プリセットは現在のテーマに従います。ダークテーマは暗色、ライトテーマは明色の背景になります';
+
+  @override
+  String get cardFooterColorCustom => 'カスタム';
+
+  @override
+  String get cardFooterColorCustomTitle => 'カード背景色をカスタマイズ';
+
+  @override
+  String get cardFooterColorHexHint => '#RRGGBB';
+
+  @override
+  String get cardFooterColorInvalidHex => '#RRGGBB 形式で入力してください';
 }

@@ -9,12 +9,14 @@ class AgeRatingChip extends StatelessWidget {
     this.compact = false,
     this.fontSize,
     this.padding,
+    this.borderColor,
   });
 
   final String? age;
   final bool compact;
   final double? fontSize;
   final EdgeInsetsGeometry? padding;
+  final Color? borderColor;
 
   @override
   Widget build(BuildContext context) {
@@ -51,6 +53,7 @@ class AgeRatingChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: backgroundColor,
         borderRadius: BorderRadius.circular(compact ? 4 : 6),
+        border: borderColor == null ? null : Border.all(color: borderColor!),
       ),
       child: Text(
         label,

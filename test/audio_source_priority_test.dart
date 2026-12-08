@@ -3,8 +3,8 @@ import 'package:kikoeru_flutter/src/services/audio_file_url_resolver.dart';
 import 'package:kikoeru_flutter/src/utils/local_file_url.dart';
 
 void main() {
-  const localPath = r'C:\AudioLibrary\flac\RJ001\track.flac';
-  const downloadedPath = r'C:\AudioLibrary\DL\1\track.wav';
+  const localPath = r'G:\26 ASMR\flac\RJ001\track.flac';
+  const downloadedPath = r'G:\26 ASMR\DL\1\track.wav';
 
   AudioFileUrlResolver buildResolver({
     bool preferOnlineSource = false,
@@ -14,7 +14,7 @@ void main() {
   }) {
     return AudioFileUrlResolver(
       resolveDownloadedPath: (_, __) async => downloadedPath,
-      downloadRootPath: () async => r'C:\AudioLibrary\DL',
+      downloadRootPath: () async => r'G:\26 ASMR\DL',
       resolveCachedAudioPath: (_) async => null,
       fileExists: (_) async => true,
       resolveLocalLibraryPath: (_) async => libraryPath,
@@ -49,7 +49,7 @@ void main() {
 
   test('explicit localPath wins over local library and DL', () async {
     final resolver = buildResolver(libraryPath: localPath);
-    final explicit = r'C:\AudioLibrary\mp3\RJ001\track.mp3';
+    final explicit = r'G:\26 ASMR\mp3\RJ001\track.mp3';
     final url = await resolver.resolveOnline(
       file: buildFile(localPath: explicit),
       workId: 1,

@@ -3801,4 +3801,75 @@ class SRu extends S {
 
   @override
   String get playlistDisplayFormatList => 'Список';
+
+  @override
+  String get localSubtitleBadge => 'Локальные субтитры';
+
+  @override
+  String get onlineSubtitleBadge => 'Онлайн-субтитры';
+
+  @override
+  String get localSourceBadge => 'Локальный источник';
+
+  @override
+  String get onlineCardFooterColor => 'Фон карточки онлайн-источника';
+
+  @override
+  String get onlineCardFooterColorDesc =>
+      'Для работ только с онлайн-источником, без локального аудио';
+
+  @override
+  String get localCardFooterColor => 'Фон карточки локального источника';
+
+  @override
+  String get localCardFooterColorDesc => 'Для работ с локальным аудио';
+
+  @override
+  String get cardFooterColorPink => 'Розовый';
+
+  @override
+  String get cardFooterColorLightBlue => 'Голубой';
+
+  @override
+  String get cardFooterColorLightGreen => 'Салатовый';
+
+  @override
+  String get cardFooterColorLightYellow => 'Светло-жёлтый';
+
+  @override
+  String get cardFooterColorLightPurple => 'Светло-фиолетовый';
+
+  @override
+  String get cardFooterColorBlack => 'Чёрный';
+
+  @override
+  String get cardFooterColorWhite => 'Белый';
+
+  @override
+  String get cardFooterPresetNeutral => 'Нейтральный';
+
+  @override
+  String get cardFooterPresetPrimary => 'Основной';
+
+  @override
+  String get cardFooterPresetSecondary => 'Вторичный';
+
+  @override
+  String get cardFooterPresetTertiary => 'Третичный';
+
+  @override
+  String get cardFooterColorAutoHint =>
+      'Пресеты следуют текущей теме: тёмная тема — тёмные карточки, светлая — светлые';
+
+  @override
+  String get cardFooterColorCustom => 'Свой';
+
+  @override
+  String get cardFooterColorCustomTitle => 'Свой цвет фона карточки';
+
+  @override
+  String get cardFooterColorHexHint => '#RRGGBB';
+
+  @override
+  String get cardFooterColorInvalidHex => 'Введите цвет в формате #RRGGBB';
 }

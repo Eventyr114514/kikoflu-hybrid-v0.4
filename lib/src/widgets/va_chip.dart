@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../models/work.dart';
+import '../utils/card_footer_palette.dart';
 import 'metadata_search_chip.dart';
 
 class VaChip extends StatelessWidget {
@@ -14,6 +15,7 @@ class VaChip extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final double? borderRadius;
   final FontWeight? fontWeight;
+  final MetadataChipStyle? style;
 
   const VaChip({
     super.key,
@@ -26,6 +28,7 @@ class VaChip extends StatelessWidget {
     this.padding,
     this.borderRadius,
     this.fontWeight,
+    this.style,
   });
 
   @override
@@ -36,6 +39,7 @@ class VaChip extends StatelessWidget {
       searchTypeLabel: S.of(context).searchTypeVa,
       searchParams: {'vaId': va.id, 'vaName': va.name},
       chipTone: MetadataChipTone.tertiary,
+      style: style,
       onDeleted: onDeleted,
       onTap: onTap,
       onLongPress: onLongPress,

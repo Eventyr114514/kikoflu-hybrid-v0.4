@@ -10,20 +10,16 @@ import 'package:kikoeru_flutter/src/services/local_library_service.dart';
 /// 1. 云端轨道命中率 —— 用户在网页上点任意一轨，能播到本地的比例
 /// 2. 本地文件覆盖率 —— 本地这部作品的音频，有多少能被云端轨定位到
 void main() {
-  final libRoot = Platform.environment['FLU_TEST_LIBRARY_ROOT'] ?? '';
-  final treePath = Platform.environment['FLU_TEST_TREE_JSON'] ?? '';
+  const libRoot = 'D:\\Adobe After Effects 2023\\Ae\\sound\\26 ASMR';
+  const treePath =
+      r'C:\Users\a\Doubao\chats\2026-11-29\new-chat\交接资产\data\trees-round3.json';
 
   const audioExt = {'.mp3', '.flac', '.wav', '.m4a', '.ogg'};
 
   test('本地库匹配端到端', () async {
-    if (libRoot.isEmpty || treePath.isEmpty) {
-      print('未设置 FLU_TEST_LIBRARY_ROOT / FLU_TEST_TREE_JSON，跳过');
-      return;
-    }
-
     final treeFile = File(treePath);
     if (!treeFile.existsSync() || !Directory(libRoot).existsSync()) {
-      print('测试数据缺失，跳过');
+      print('数据缺失，跳过');
       return;
     }
 

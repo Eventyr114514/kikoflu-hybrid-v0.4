@@ -11,15 +11,24 @@ class StartupFeaturesDialog extends StatelessWidget {
   const StartupFeaturesDialog({super.key});
 
   static bool _shown = false;
+  static bool _showing = false;
+
+  /// 启动扫描弹窗要等这个引导关闭后再出现，避免两层弹窗叠在一起。
+  static bool get isShowing => _showing;
 
   static Future<void> showOnce(BuildContext context) async {
     if (_shown || !context.mounted) return;
     _shown = true;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: true,
-      builder: (_) => const StartupFeaturesDialog(),
-    );
+    _showing = true;
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        builder: (_) => const StartupFeaturesDialog(),
+      );
+    } finally {
+      _showing = false;
+    }
   }
 
   void _open(BuildContext dialogContext, Widget page) {

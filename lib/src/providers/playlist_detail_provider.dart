@@ -2,7 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/playlist.dart';
 import '../models/work.dart';
 import '../services/kikoeru_api_service.dart' hide kikoeruApiServiceProvider;
+import '../services/local_source_service.dart';
+import '../services/log_service.dart';
 import 'auth_provider.dart' show kikoeruApiServiceProvider;
+import 'local_source_provider.dart';
 import 'settings_provider.dart';
 import '../utils/paged_collection.dart';
 
@@ -20,6 +23,13 @@ class PlaylistDetailState {
   final bool isRefreshing;
   final bool isLoadingMore;
 
+  /// 离线快照只读：不允许编辑/删除/增删作品。
+  final bool readOnly;
+
+  /// 本次详情来自本地快照。
+  final bool fromSnapshot;
+  final DateTime? snapshotAt;
+
   const PlaylistDetailState({
     this.metadata,
     this.works = const [],
@@ -32,6 +42,9 @@ class PlaylistDetailState {
     this.hasMore = false,
     this.isRefreshing = false,
     this.isLoadingMore = false,
+    this.readOnly = false,
+    this.fromSnapshot = false,
+    this.snapshotAt,
   });
 
   PlaylistDetailState copyWith({
@@ -46,6 +59,9 @@ class PlaylistDetailState {
     bool? hasMore,
     bool? isRefreshing,
     bool? isLoadingMore,
+    bool? readOnly,
+    bool? fromSnapshot,
+    DateTime? snapshotAt,
   }) {
     return PlaylistDetailState(
       metadata: metadata ?? this.metadata,
@@ -59,6 +75,9 @@ class PlaylistDetailState {
       hasMore: hasMore ?? this.hasMore,
       isRefreshing: isRefreshing ?? this.isRefreshing,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      readOnly: readOnly ?? this.readOnly,
+      fromSnapshot: fromSnapshot ?? this.fromSnapshot,
+      snapshotAt: snapshotAt ?? this.snapshotAt,
     );
   }
 }
@@ -67,15 +86,24 @@ class PlaylistDetailState {
 class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
   final KikoeruApiService _apiService;
   final String playlistId;
+  final bool forceLocalOnly;
   final PagedRequestGate _requestGate = PagedRequestGate();
 
-  PlaylistDetailNotifier(this._apiService, this.playlistId, int pageSize)
-      : super(PlaylistDetailState(pageSize: pageSize)) {
+  PlaylistDetailNotifier(
+    this._apiService,
+    this.playlistId,
+    int pageSize, {
+    this.forceLocalOnly = false,
+  }) : super(PlaylistDetailState(pageSize: pageSize)) {
     load();
   }
 
   /// 加载播放列表元数据和作品
   Future<void> load({bool refresh = false}) async {
+    if (forceLocalOnly) {
+      await _loadSnapshot();
+      return;
+    }
     await _loadPage(
       page: refresh ? 1 : state.currentPage,
       includeMetadata: true,
@@ -89,6 +117,10 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
     bool append = false,
     bool supersede = false,
   }) async {
+    if (forceLocalOnly) {
+      await _loadSnapshot();
+      return;
+    }
     final token = _requestGate.begin(supersede: supersede);
     if (token == null) return;
 
@@ -111,7 +143,7 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
           page: page,
           pageSize: state.pageSize,
         ),
-      ]);
+      ]).timeout(const Duration(seconds: 8));
       if (!_requestGate.isCurrent(token)) return;
 
       final metadataJson = results[0];
@@ -145,10 +177,21 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
         hasMore: hasMore,
         error: null,
         loadMoreError: null,
+        readOnly: false,
+        fromSnapshot: false,
       );
+      if (metadata != null) {
+        await _saveSnapshot(metadata, merged);
+      }
     } catch (e) {
       if (!_requestGate.isCurrent(token)) return;
       final message = e.toString();
+      if (page == 1 && !append) {
+        final restored = await _loadSnapshot(silent: true);
+        if (restored && _requestGate.isCurrent(token)) {
+          return;
+        }
+      }
       state = state.copyWith(
         isLoading: false,
         isRefreshing: false,
@@ -161,9 +204,130 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
     }
   }
 
+  String get _snapshotName =>
+      LocalSourceService.playlistWorksSnapshotName(playlistId);
+
+  Future<void> _saveSnapshot(
+    Playlist metadata,
+    List<Work> works,
+  ) async {
+    try {
+      final localIds = await LocalSourceService.instance.localWorkIds();
+      final existing = await LocalSourceService.instance.readSnapshot(_snapshotName);
+      final merged = <int, Map<String, dynamic>>{};
+      if (existing is Map) {
+        final oldWorks = existing['works'];
+        if (oldWorks is List) {
+          for (final item in oldWorks) {
+            if (item is! Map) continue;
+            final map = Map<String, dynamic>.from(item);
+            final id = map['id'];
+            if (id is! num) continue;
+            if (localIds != null && !localIds.contains(id.toInt())) continue;
+            merged[id.toInt()] = map;
+          }
+        }
+      }
+      for (final work in works) {
+        final map = work.toJson();
+        final id = map['id'];
+        if (id is! num) continue;
+        if (localIds != null && !localIds.contains(id.toInt())) continue;
+        merged[id.toInt()] = map;
+      }
+      await LocalSourceService.instance.writeSnapshot(_snapshotName, {
+        'metadata': metadata.toJson(),
+        'works': merged.values.toList(growable: false),
+        'totalCount': merged.length,
+      });
+    } catch (e) {
+      logOutput('[PlaylistDetail] 写歌单快照失败 $playlistId: $e');
+    }
+  }
+
+  /// 从本地快照恢复歌单详情。返回是否成功恢复。
+  Future<bool> _loadSnapshot({bool silent = false}) async {
+    state = state.copyWith(
+      isLoading: state.metadata == null && state.works.isEmpty,
+      isRefreshing: false,
+      isLoadingMore: false,
+      error: null,
+      loadMoreError: null,
+    );
+    try {
+      final data = await LocalSourceService.instance.readSnapshot(_snapshotName);
+      if (data is! Map) {
+        if (!silent) {
+          state = state.copyWith(
+            isLoading: false,
+            error: '离线状态：这个歌单没有作品快照。联网后执行“同步账号快照”即可离线浏览。',
+            readOnly: true,
+            fromSnapshot: true,
+          );
+        }
+        return false;
+      }
+
+      Playlist? metadata = state.metadata;
+      final rawMetadata = data['metadata'];
+      if (rawMetadata is Map) {
+        metadata = Playlist.fromJson(Map<String, dynamic>.from(rawMetadata));
+      }
+
+      final rawWorks = data['works'];
+      final works = <Work>[];
+      final localIds = await LocalSourceService.instance.localWorkIds();
+      if (rawWorks is List) {
+        for (final item in rawWorks) {
+          if (item is! Map) continue;
+          final work = Work.fromJson(Map<String, dynamic>.from(item));
+          // 只展示本地已入库作品：离线快照里可能残留未下载的远程条目，
+          // 点击后既不能播放也没有本地详情，直接过滤掉。
+          if (localIds != null && !localIds.contains(work.id)) continue;
+          works.add(work.copyWith(localSource: true));
+        }
+      }
+
+      final savedAt = await LocalSourceService.instance.snapshotSavedAt(_snapshotName);
+      state = state.copyWith(
+        metadata: metadata,
+        works: works,
+        isLoading: false,
+        isRefreshing: false,
+        isLoadingMore: false,
+        currentPage: 1,
+        totalCount: works.length,
+        hasMore: false,
+        error: null,
+        loadMoreError: null,
+        readOnly: true,
+        fromSnapshot: true,
+        snapshotAt: savedAt,
+      );
+      logOutput('[PlaylistDetail] 使用本地快照 $playlistId，${works.length} 部作品');
+      return true;
+    } catch (e) {
+      if (!silent) {
+        state = state.copyWith(
+          isLoading: false,
+          error: '读取歌单快照失败：$e',
+          readOnly: true,
+          fromSnapshot: true,
+        );
+      }
+      return false;
+    }
+  }
+
+  void _ensureWritable() {
+    if (forceLocalOnly || state.readOnly || state.fromSnapshot) {
+      throw Exception('离线快照只读，联网后再修改歌单');
+    }
+  }
+
   /// 跳转到指定页
   Future<void> goToPage(int page) async {
-    if (page < 1) return;
+    if (page < 1 || state.readOnly || state.fromSnapshot) return;
     await _loadPage(
       page: page,
       includeMetadata: false,
@@ -185,15 +349,25 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
   }
 
   Future<void> loadMore() async {
-    if (state.isLoading || !state.hasMore || state.isRefreshing) return;
+    if (state.isLoading ||
+        !state.hasMore ||
+        state.isRefreshing ||
+        state.readOnly ||
+        state.fromSnapshot) {
+      return;
+    }
     await _loadPage(
       page: state.currentPage + 1,
       includeMetadata: false,
     );
   }
 
-  /// 刷新
+  /// 刷新：离线模式只重读快照，绝不碰 one 站。
   Future<void> refresh() async {
+    if (forceLocalOnly) {
+      await _loadSnapshot();
+      return;
+    }
     await _loadPage(
       page: 1,
       includeMetadata: true,
@@ -204,6 +378,7 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
   /// 删除当前播放列表
   /// 根据播放列表的所有者和类型自动选择合适的删除API
   Future<void> deletePlaylist(String currentUserName) async {
+    _ensureWritable();
     if (state.metadata == null) {
       throw Exception('播放列表信息未加载');
     }
@@ -234,6 +409,7 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
     required int privacy,
     required String description,
   }) async {
+    _ensureWritable();
     if (state.metadata == null) return;
 
     state = state.copyWith(isLoading: true, error: null);
@@ -263,6 +439,7 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
 
   /// 添加作品到播放列表
   Future<void> addWorks(List<String> workIds) async {
+    _ensureWritable();
     if (state.metadata == null) return;
 
     try {
@@ -280,6 +457,7 @@ class PlaylistDetailNotifier extends StateNotifier<PlaylistDetailState> {
 
   /// 从播放列表移除作品
   Future<void> removeWork(int workId) async {
+    _ensureWritable();
     if (state.metadata == null) return;
 
     // 乐观更新：先从本地列表中移除
@@ -321,6 +499,12 @@ final playlistDetailProvider = StateNotifierProvider.family<
   (ref, playlistId) {
     final apiService = ref.watch(kikoeruApiServiceProvider);
     final pageSize = ref.watch(pageSizeProvider);
-    return PlaylistDetailNotifier(apiService, playlistId, pageSize);
+    final forceLocalOnly = ref.watch(forceLocalOnlyProvider);
+    return PlaylistDetailNotifier(
+      apiService,
+      playlistId,
+      pageSize,
+      forceLocalOnly: forceLocalOnly,
+    );
   },
 );

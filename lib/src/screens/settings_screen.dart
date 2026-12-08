@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'account_management_screen.dart';
 import 'download_path_settings_screen.dart';
+import 'subtitle_library_settings_screen.dart';
 import 'lan_share_settings_screen.dart';
 import 'local_library_settings_screen.dart';
 import 'theme_settings_screen.dart';
@@ -380,6 +381,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Navigator.of(context).push(
               MaterialPageRoute(
                 builder: (context) => const LocalLibrarySettingsScreen(),
+              ),
+            );
+          },
+        ),
+        SettingsNavigationTile(
+          icon: Icons.subtitles_outlined,
+          title: '字幕库位置',
+          subtitle: '设置应用字幕库，也可把 ALL 这类 zip 目录作为按需解压源',
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (context) =>
+                    const SubtitleLibrarySettingsScreen(),
               ),
             );
           },

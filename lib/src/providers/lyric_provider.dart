@@ -369,6 +369,11 @@ class LyricController extends StateNotifier<LyricState> {
       // 确保数据库已初始化
       await SubtitleLibraryService.ensureInitialized();
 
+      // 如果配置了压缩包源目录，按需把当前作品的字幕解压到应用库。
+      if (workId != null) {
+        await SubtitleLibraryService.ensureWorkSubtitlesAvailable(workId);
+      }
+
       // 获取字幕库根目录，用于将相对路径拼接为绝对路径
       final libraryDir =
           await SubtitleLibraryService.getSubtitleLibraryDirectory();

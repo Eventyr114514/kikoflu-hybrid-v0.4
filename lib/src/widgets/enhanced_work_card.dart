@@ -5,12 +5,14 @@ import '../models/work.dart';
 import '../providers/auth_provider.dart';
 import '../providers/work_card_display_provider.dart';
 import '../providers/subtitle_library_provider.dart';
+import '../providers/theme_provider.dart';
 import '../services/storage_service.dart';
 import '../services/local_source_service.dart';
 import '../screens/work_detail_screen.dart';
 import '../utils/snackbar_util.dart';
 import '../utils/string_utils.dart';
 import '../utils/age_rating.dart';
+import '../utils/card_footer_palette.dart';
 import '../utils/work_cover_prefetch.dart';
 import '../../l10n/app_localizations.dart';
 import 'tag_chip.dart';
@@ -40,8 +42,7 @@ class EnhancedWorkCard extends ConsumerStatefulWidget {
 }
 
 class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
-  bool get _isListLayout =>
-      widget.isListLayout ?? widget.crossAxisCount <= 1;
+  bool get _isListLayout => widget.isListLayout ?? widget.crossAxisCount <= 1;
 
   String? _progress; // 当前收藏状态
   int? _rating; // 当前评分
@@ -73,7 +74,9 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
       setState(() => _loadingProgress = false);
       if (mounted) {
         SnackBarUtil.showError(
-            context, S.of(context).getStatusFailed(e.toString()));
+          context,
+          S.of(context).getStatusFailed(e.toString()),
+        );
       }
     }
   }
@@ -117,8 +120,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
     // 本地库作品：封面/流媒体必须打本地 Kikoeru，用本地 token，
     // 否则离线时封面会去请求 one 站而全部失败。
     final localSource = LocalSourceService.instance;
-    final useLocalSource =
-        widget.work.localSource && localSource.token != null;
+    final useLocalSource = widget.work.localSource && localSource.token != null;
     final coverHost = useLocalSource ? localSource.host : auth.host;
     final coverToken = useLocalSource ? (localSource.token ?? '') : auth.token;
     final coverCacheWidth = resolveWorkCoverCacheWidth(
@@ -135,7 +137,8 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
             cacheWidth: coverCacheWidth,
           );
 
-    final cardOnTap = widget.onTap ??
+    final cardOnTap =
+        widget.onTap ??
         () {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -154,9 +157,9 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
       builder: (context, constraints) {
         // A very narrow grid cell should use the compact content variant even
         // when a responsive fallback reduced a nominal grid to two columns.
-        final isNarrowGridCell =
-            !_isListLayout && constraints.maxWidth < 160;
-        final isCompact = !_isListLayout &&
+        final isNarrowGridCell = !_isListLayout && constraints.maxWidth < 160;
+        final isCompact =
+            !_isListLayout &&
             (widget.crossAxisCount >= 5 ||
                 (widget.crossAxisCount == 3 && !isLandscape) ||
                 isNarrowGridCell);
@@ -208,18 +211,29 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
   }) {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    final titleFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 13.5 : 11.0);
-    final chipFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 12.0 : 10.0);
-    final dateFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 11.0 : 9.0);
-    final hasReleaseDate = displaySettings.showReleaseDate &&
+    final titleFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 13.5 : 11.0,
+    );
+    final chipFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 12.0 : 10.0,
+    );
+    final dateFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 11.0 : 9.0,
+    );
+    final hasReleaseDate =
+        displaySettings.showReleaseDate &&
         widget.work.release != null &&
         widget.work.release!.trim().isNotEmpty;
-    final colorScheme = Theme.of(context).colorScheme;
+    final themeSettings = ref.watch(themeSettingsProvider);
+    final palette = CardFooterPalette.resolve(
+      context: context,
+      settings: themeSettings,
+      localSource: widget.work.localSource,
+    );
 
     return Card(
+      color: palette.background,
+      surfaceTintColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.all(0),
       elevation: 8,
@@ -236,18 +250,12 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
               child: Stack(
                 children: [
                   _buildCoverImage(context, host, token),
-                  if (widget.work.localSource)
-                    Positioned(
-                      top: 4,
-                      left: 4,
-                      child: _buildLocalBadge(),
-                    ),
-                  // 字幕标签 (左下角)
+                  // 本地/在线字幕标签 (右下角)
                   if (displaySettings.showSubtitleTag &&
                       (widget.work.hasSubtitle == true || hasLocalSubtitle))
                     Positioned(
                       bottom: 4,
-                      left: 4,
+                      right: 4,
                       child: _buildSubtitleTag(
                         context,
                         isLocal: hasLocalSubtitle,
@@ -263,7 +271,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  // RJ 号和年龄分级使用与列表卡片一致的 chip 样式。
+                  // RJ 号和年龄分级使用自适应 chip 样式。
                   Wrap(
                     spacing: 4,
                     runSpacing: 3,
@@ -274,13 +282,14 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: colorScheme.secondaryContainer,
+                          color: palette.chipBackground,
                           borderRadius: BorderRadius.circular(4),
+                          border: Border.all(color: palette.chipBorder),
                         ),
                         child: Text(
                           widget.work.displayId,
                           style: TextStyle(
-                            color: colorScheme.onSecondaryContainer,
+                            color: palette.foreground,
                             fontSize: chipFontSize,
                             fontWeight: FontWeight.w600,
                             height: 1.1,
@@ -293,6 +302,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                           age: widget.work.age,
                           compact: true,
                           fontSize: chipFontSize,
+                          borderColor: palette.chipBorder,
                         ),
                     ],
                   ),
@@ -301,10 +311,11 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                   Text(
                     widget.work.title,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          height: 1.1,
-                          fontSize: titleFontSize,
-                        ),
+                      color: palette.foreground,
+                      fontWeight: FontWeight.bold,
+                      height: 1.1,
+                      fontSize: titleFontSize,
+                    ),
                   ),
                   if (hasReleaseDate || trailingAction != null) ...[
                     const SizedBox(height: 3),
@@ -323,11 +334,9 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                                 widget.work.release!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
+                                style: Theme.of(context).textTheme.bodySmall
                                     ?.copyWith(
-                                      color: colorScheme.outline,
+                                      color: palette.secondaryForeground,
                                       fontSize: dateFontSize,
                                     ),
                               ),
@@ -357,16 +366,28 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
   }) {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    final titleFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 14.5 : 12.0);
-    final bodyFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 13.5 : 10.0);
-    final priceFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 13.5 : 10.0);
-    final ratingFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 13.0 : 9.0);
+    final titleFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 14.5 : 12.0,
+    );
+    final bodyFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 13.5 : 10.0,
+    );
+    final priceFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 13.5 : 10.0,
+    );
+    final ratingFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 13.0 : 9.0,
+    );
     final iconSize = isLandscape ? 14.0 : 12.0;
+    final themeSettings = ref.watch(themeSettingsProvider);
+    final palette = CardFooterPalette.resolve(
+      context: context,
+      settings: themeSettings,
+      localSource: widget.work.localSource,
+    );
     return Card(
+      color: palette.background,
+      surfaceTintColor: Colors.transparent,
       clipBehavior: Clip.antiAlias,
       margin: const EdgeInsets.all(0),
       elevation: 8,
@@ -383,17 +404,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
               child: Stack(
                 children: [
                   _buildCoverImage(context, host, token),
-                  Positioned(
-                    top: 6,
-                    left: 6,
-                    child: _buildRjTag(),
-                  ),
-                  if (widget.work.localSource)
-                    Positioned(
-                      top: 32,
-                      left: 6,
-                      child: _buildLocalBadge(),
-                    ),
+                  Positioned(top: 6, left: 6, child: _buildRjTag()),
                   if (displaySettings.showAgeRating &&
                       AgeRatingFormatter.hasValue(widget.work.age))
                     Positioned(
@@ -401,12 +412,16 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                       right: 6,
                       child: AgeRatingChip(age: widget.work.age, compact: true),
                     ),
-                  // 字幕标签 (左下角)
+                  // 本地/在线字幕标签 (右下角，日期标签上方)
                   if (displaySettings.showSubtitleTag &&
                       (widget.work.hasSubtitle == true || hasLocalSubtitle))
                     Positioned(
-                      bottom: 6,
-                      left: 6,
+                      bottom:
+                          (displaySettings.showReleaseDate &&
+                              widget.work.release != null)
+                          ? 34
+                          : 6,
+                      right: 6,
                       child: _buildSubtitleTag(
                         context,
                         isLocal: hasLocalSubtitle,
@@ -414,11 +429,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                     ),
                   if (displaySettings.showReleaseDate &&
                       widget.work.release != null)
-                    Positioned(
-                      bottom: 6,
-                      right: 6,
-                      child: _buildDateTag(),
-                    ),
+                    Positioned(bottom: 6, right: 6, child: _buildDateTag()),
                 ],
               ),
             ),
@@ -433,10 +444,11 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                   Text(
                     widget.work.title,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.bold,
-                          height: 1.1,
-                          fontSize: titleFontSize,
-                        ),
+                      color: palette.foreground,
+                      fontWeight: FontWeight.bold,
+                      height: 1.1,
+                      fontSize: titleFontSize,
+                    ),
                   ),
                   const SizedBox(height: 3),
                   Row(
@@ -451,18 +463,22 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                             if (displaySettings.showCircle)
                               Text(
                                 widget.work.name ?? '',
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Colors.grey[600],
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: palette.secondaryForeground,
                                       fontSize: bodyFontSize,
                                     ),
                               ),
-                            if (displaySettings.showCircle) const SizedBox(height: 3),
+                            if (displaySettings.showCircle)
+                              const SizedBox(height: 3),
                             // 价格
-                            if (displaySettings.showPrice && widget.work.price != null)
+                            if (displaySettings.showPrice &&
+                                widget.work.price != null)
                               Text(
                                 S.of(context).priceInYen(widget.work.price!),
-                                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: Colors.red[700],
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: palette.priceColor,
                                       fontWeight: FontWeight.w600,
                                       fontSize: priceFontSize,
                                     ),
@@ -478,18 +494,18 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                                 children: [
                                   Icon(
                                     Icons.star,
-                                    color: Colors.amber[700],
+                                    color: palette.starColor,
                                     size: iconSize,
                                   ),
                                   const SizedBox(width: 2),
                                   Text(
                                     '${widget.work.rateAverage!.toStringAsFixed(1)} (${widget.work.rateCount})',
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall?.copyWith(
-                                              color: Colors.amber[700],
-                                              fontWeight: FontWeight.w500,
-                                              fontSize: ratingFontSize,
-                                            ),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: palette.foreground,
+                                          fontWeight: FontWeight.w500,
+                                          fontSize: ratingFontSize,
+                                        ),
                                   ),
                                 ],
                               ),
@@ -503,29 +519,32 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                                 children: [
                                   Icon(
                                     Icons.access_time,
-                                    color: Colors.blue,
+                                    color: palette.infoColor,
                                     size: iconSize,
                                   ),
                                   const SizedBox(width: 2),
                                   Text(
                                     formatDuration(
-                                        Duration(seconds: widget.work.duration!)),
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall?.copyWith(
-                                              color: Colors.blue[700],
-                                              fontSize: bodyFontSize,
-                                              fontWeight: FontWeight.w500,
-                                            ),
+                                      Duration(seconds: widget.work.duration!),
+                                    ),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: palette.infoColor,
+                                          fontSize: bodyFontSize,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                   ),
                                 ],
                               ),
                             ],
                             const SizedBox(height: 4),
-                            if (widget.work.vas != null && widget.work.vas!.isNotEmpty)
-                              _buildVoiceActorsRow(context),
+                            if (widget.work.vas != null &&
+                                widget.work.vas!.isNotEmpty)
+                              _buildVoiceActorsRow(context, palette: palette),
                             const SizedBox(height: 2),
-                            if (widget.work.tags != null && widget.work.tags!.isNotEmpty)
-                              _buildTagsRow(context),
+                            if (widget.work.tags != null &&
+                                widget.work.tags!.isNotEmpty)
+                              _buildTagsRow(context, palette: palette),
                             const SizedBox(height: 2),
                           ],
                         ),
@@ -558,18 +577,28 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final rjFontSize = displaySettings.scaleFontSize(isLandscape ? 12.0 : 11.0);
-    final titleFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 17.0 : 15.0);
-    final colorScheme = Theme.of(context).colorScheme;
+    final titleFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 17.0 : 15.0,
+    );
+    final themeSettings = ref.watch(themeSettingsProvider);
+    final palette = CardFooterPalette.resolve(
+      context: context,
+      settings: themeSettings,
+      localSource: widget.work.localSource,
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final availableWidth = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
-        final coverWidth = (availableWidth * 0.26).clamp(120.0, 280.0).toDouble();
+        final coverWidth = (availableWidth * 0.26)
+            .clamp(120.0, 280.0)
+            .toDouble();
 
         return Card(
+          color: palette.background,
+          surfaceTintColor: Colors.transparent,
           margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           elevation: 4,
           child: InkWell(
@@ -588,9 +617,31 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                         width: coverWidth,
                         child: AspectRatio(
                           aspectRatio: isLandscape ? 1.55 : 1.4,
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: _buildCoverImage(context, host, token),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: _buildCoverImage(context, host, token),
+                              ),
+                              if (widget.work.localSource)
+                                Positioned(
+                                  top: 6,
+                                  right: 6,
+                                  child: _buildLocalSourceBadge(context),
+                                ),
+                              if (displaySettings.showSubtitleTag &&
+                                  (widget.work.hasSubtitle == true ||
+                                      hasLocalSubtitle))
+                                Positioned(
+                                  bottom: 6,
+                                  right: 6,
+                                  child: _buildSubtitleTag(
+                                    context,
+                                    isLocal: hasLocalSubtitle,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ),
@@ -610,13 +661,16 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                                     vertical: 3,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: colorScheme.secondaryContainer,
+                                    color: palette.chipBackground,
                                     borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(
+                                      color: palette.chipBorder,
+                                    ),
                                   ),
                                   child: Text(
                                     widget.work.displayId,
                                     style: TextStyle(
-                                      color: colorScheme.onSecondaryContainer,
+                                      color: palette.foreground,
                                       fontSize: rjFontSize,
                                       fontWeight: FontWeight.w600,
                                       height: 1.1,
@@ -624,7 +678,9 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                                   ),
                                 ),
                                 if (displaySettings.showAgeRating &&
-                                    AgeRatingFormatter.hasValue(widget.work.age))
+                                    AgeRatingFormatter.hasValue(
+                                      widget.work.age,
+                                    ))
                                   AgeRatingChip(
                                     age: widget.work.age,
                                     fontSize: rjFontSize,
@@ -632,13 +688,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                                       horizontal: 8,
                                       vertical: 3,
                                     ),
-                                  ),
-                                if (displaySettings.showSubtitleTag &&
-                                    (widget.work.hasSubtitle == true ||
-                                        hasLocalSubtitle))
-                                  _buildSubtitleTag(
-                                    context,
-                                    isLocal: hasLocalSubtitle,
+                                    borderColor: palette.chipBorder,
                                   ),
                               ],
                             ),
@@ -655,6 +705,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                                         .textTheme
                                         .titleSmall
                                         ?.copyWith(
+                                          color: palette.foreground,
                                           fontWeight: FontWeight.bold,
                                           height: 1.25,
                                           fontSize: titleFontSize,
@@ -673,10 +724,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _buildFullCardDetails(
-                    context,
-                    displaySettings,
-                  ),
+                  _buildFullCardDetails(context, displaySettings, palette),
                 ],
               ),
             ),
@@ -689,27 +737,33 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
   Widget _buildFullCardDetails(
     BuildContext context,
     WorkCardDisplaySettings displaySettings,
+    CardFooterPalette palette,
   ) {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
-    final bodyFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 14.0 : 13.0);
-    final metaFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 13.0 : 12.0);
-    final tagFontSize =
-        displaySettings.scaleFontSize(isLandscape ? 13.0 : 12.0);
-    final colorScheme = Theme.of(context).colorScheme;
-    final hasCircle = displaySettings.showCircle &&
+    final bodyFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 14.0 : 13.0,
+    );
+    final metaFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 13.0 : 12.0,
+    );
+    final tagFontSize = displaySettings.scaleFontSize(
+      isLandscape ? 13.0 : 12.0,
+    );
+    final hasCircle =
+        displaySettings.showCircle &&
         widget.work.name != null &&
         widget.work.name!.trim().isNotEmpty;
     final hasPrice = displaySettings.showPrice && widget.work.price != null;
-    final hasRelease = displaySettings.showReleaseDate &&
-        widget.work.release != null;
-    final hasRating = displaySettings.showRating &&
+    final hasRelease =
+        displaySettings.showReleaseDate && widget.work.release != null;
+    final hasRating =
+        displaySettings.showRating &&
         widget.work.rateAverage != null &&
         widget.work.rateCount != null &&
         widget.work.rateCount! > 0;
-    final hasDuration = displaySettings.showDuration &&
+    final hasDuration =
+        displaySettings.showDuration &&
         widget.work.duration != null &&
         widget.work.duration! > 0;
     final hasSales = displaySettings.showSales && widget.work.dlCount != null;
@@ -727,9 +781,9 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onSurfaceVariant,
-                          fontSize: bodyFontSize,
-                        ),
+                      color: palette.secondaryForeground,
+                      fontSize: bodyFontSize,
+                    ),
                   ),
                 ),
               if (!hasCircle) const Spacer(),
@@ -737,10 +791,10 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                 Text(
                   S.of(context).priceInYen(widget.work.price!),
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.error,
-                        fontWeight: FontWeight.w600,
-                        fontSize: bodyFontSize,
-                      ),
+                    color: palette.priceColor,
+                    fontWeight: FontWeight.w600,
+                    fontSize: bodyFontSize,
+                  ),
                 ),
             ],
           ),
@@ -756,27 +810,23 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                 Text(
                   widget.work.release!,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.outline,
-                        fontSize: metaFontSize,
-                      ),
+                    color: palette.secondaryForeground,
+                    fontSize: metaFontSize,
+                  ),
                 ),
               if (hasRating)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.star,
-                      color: Colors.amber[700],
-                      size: 16,
-                    ),
+                    Icon(Icons.star, color: palette.starColor, size: 16),
                     const SizedBox(width: 3),
                     Text(
                       '${widget.work.rateAverage!.toStringAsFixed(1)} (${widget.work.rateCount})',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Colors.amber[700],
-                            fontWeight: FontWeight.w500,
-                            fontSize: metaFontSize,
-                          ),
+                        color: palette.starColor,
+                        fontWeight: FontWeight.w500,
+                        fontSize: metaFontSize,
+                      ),
                     ),
                   ],
                 ),
@@ -784,21 +834,15 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.access_time,
-                      color: Colors.blue[700],
-                      size: 16,
-                    ),
+                    Icon(Icons.access_time, color: palette.infoColor, size: 16),
                     const SizedBox(width: 3),
                     Text(
-                      formatDuration(
-                        Duration(seconds: widget.work.duration!),
-                      ),
+                      formatDuration(Duration(seconds: widget.work.duration!)),
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Colors.blue[700],
-                            fontWeight: FontWeight.w500,
-                            fontSize: metaFontSize,
-                          ),
+                        color: palette.infoColor,
+                        fontWeight: FontWeight.w500,
+                        fontSize: metaFontSize,
+                      ),
                     ),
                   ],
                 ),
@@ -806,9 +850,9 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
                 Text(
                   S.of(context).soldCount('${widget.work.dlCount}'),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: colorScheme.outline,
-                        fontSize: metaFontSize,
-                      ),
+                    color: palette.secondaryForeground,
+                    fontSize: metaFontSize,
+                  ),
                 ),
             ],
           ),
@@ -818,11 +862,12 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
           _buildVoiceActorsWrap(
             context,
             fontSize: tagFontSize,
+            palette: palette,
           ),
         ],
         if (widget.work.tags != null && widget.work.tags!.isNotEmpty) ...[
           const SizedBox(height: 6),
-          _buildTagsWrap(context, fontSize: tagFontSize),
+          _buildTagsWrap(context, fontSize: tagFontSize, palette: palette),
         ],
       ],
     );
@@ -876,29 +921,24 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
         color: Colors.grey[300],
         borderRadius: BorderRadius.circular(4),
       ),
-      child: const Icon(
-        Icons.audiotrack,
-        color: Colors.grey,
-        size: 32,
-      ),
+      child: const Icon(Icons.audiotrack, color: Colors.grey, size: 32),
     );
   }
 
-  Widget _buildLocalBadge() {
-    final scheme = Theme.of(context).colorScheme;
+  Widget _buildLocalSourceBadge(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: scheme.tertiaryContainer.withValues(alpha: 0.92),
+        color: WorkSourceBadgeColors.localSubtitle.withValues(alpha: 0.95),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text(
-        '本地',
-        style: TextStyle(
-          color: scheme.onTertiaryContainer,
+        S.of(context).localSourceBadge,
+        style: const TextStyle(
+          color: Colors.white,
           fontSize: 10,
           height: 1.1,
-          fontWeight: FontWeight.w600,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -954,25 +994,41 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final displaySettings = ref.watch(workCardDisplayProvider);
-    final iconSize = displaySettings.scaleFontSize(isLandscape ? 16.0 : 14.0);
+    final fontSize = displaySettings.scaleFontSize(isLandscape ? 12.0 : 10.5);
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: isLocal
-            ? Colors.green.withValues(alpha: 0.9)
-            : Colors.black.withValues(alpha: 0.7),
-        borderRadius: BorderRadius.circular(4),
+        color: WorkSourceBadgeColors.subtitle(
+          isLocal: isLocal,
+        ).withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.24),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
-      child: Icon(
-        Icons.closed_caption,
-        color: Colors.white,
-        size: iconSize,
+      child: Text(
+        isLocal
+            ? S.of(context).localSubtitleBadge
+            : S.of(context).onlineSubtitleBadge,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: fontSize,
+          height: 1.1,
+          fontWeight: FontWeight.w800,
+        ),
       ),
     );
   }
 
-  Widget _buildTagsRow(BuildContext context) {
+  Widget _buildTagsRow(
+    BuildContext context, {
+    required CardFooterPalette palette,
+  }) {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final displaySettings = ref.watch(workCardDisplayProvider);
@@ -986,6 +1042,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
         children: widget.work.tags!.map((tag) {
           return TagChip(
             tag: tag,
+            style: palette.chipStyle,
             fontSize: fontSize,
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             borderRadius: 6,
@@ -996,7 +1053,10 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
     );
   }
 
-  Widget _buildVoiceActorsRow(BuildContext context) {
+  Widget _buildVoiceActorsRow(
+    BuildContext context, {
+    required CardFooterPalette palette,
+  }) {
     final isLandscape =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final displaySettings = ref.watch(workCardDisplayProvider);
@@ -1010,6 +1070,7 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
         children: widget.work.vas!.map((va) {
           return VaChip(
             va: va,
+            style: palette.chipStyle,
             fontSize: fontSize,
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
             borderRadius: 6,
@@ -1020,13 +1081,18 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
     );
   }
 
-  Widget _buildTagsWrap(BuildContext context, {required double fontSize}) {
+  Widget _buildTagsWrap(
+    BuildContext context, {
+    required double fontSize,
+    required CardFooterPalette palette,
+  }) {
     return Wrap(
       spacing: 4,
       runSpacing: 4,
       children: widget.work.tags!.map((tag) {
         return TagChip(
           tag: tag,
+          style: palette.chipStyle,
           fontSize: fontSize,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           borderRadius: 12,
@@ -1036,14 +1102,18 @@ class _EnhancedWorkCardState extends ConsumerState<EnhancedWorkCard> {
     );
   }
 
-  Widget _buildVoiceActorsWrap(BuildContext context,
-      {required double fontSize}) {
+  Widget _buildVoiceActorsWrap(
+    BuildContext context, {
+    required double fontSize,
+    required CardFooterPalette palette,
+  }) {
     return Wrap(
       spacing: 4,
       runSpacing: 4,
       children: widget.work.vas!.map((va) {
         return VaChip(
           va: va,
+          style: palette.chipStyle,
           fontSize: fontSize,
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
           borderRadius: 12,

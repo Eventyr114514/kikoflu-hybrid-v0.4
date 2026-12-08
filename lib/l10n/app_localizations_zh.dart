@@ -3653,6 +3653,75 @@ class SZh extends S {
 
   @override
   String get playlistDisplayFormatList => '列表';
+
+  @override
+  String get localSubtitleBadge => '本地字幕';
+
+  @override
+  String get onlineSubtitleBadge => '在线字幕';
+
+  @override
+  String get localSourceBadge => '本地音源';
+
+  @override
+  String get onlineCardFooterColor => '在线音源卡片底色';
+
+  @override
+  String get onlineCardFooterColorDesc => '仅在线音源、没有本地音声的作品使用这个底色';
+
+  @override
+  String get localCardFooterColor => '本地音源卡片底色';
+
+  @override
+  String get localCardFooterColorDesc => '支持本地音源播放的作品使用这个底色';
+
+  @override
+  String get cardFooterColorPink => '粉红';
+
+  @override
+  String get cardFooterColorLightBlue => '淡蓝';
+
+  @override
+  String get cardFooterColorLightGreen => '浅绿';
+
+  @override
+  String get cardFooterColorLightYellow => '淡黄';
+
+  @override
+  String get cardFooterColorLightPurple => '淡紫';
+
+  @override
+  String get cardFooterColorBlack => '黑色';
+
+  @override
+  String get cardFooterColorWhite => '白色';
+
+  @override
+  String get cardFooterPresetNeutral => '中性';
+
+  @override
+  String get cardFooterPresetPrimary => '主色';
+
+  @override
+  String get cardFooterPresetSecondary => '辅色';
+
+  @override
+  String get cardFooterPresetTertiary => '第三色';
+
+  @override
+  String get cardFooterColorAutoHint => '预设会跟随当前主题自动生成；深色主题统一用暗色，浅色主题统一用亮色';
+
+  @override
+  String get cardFooterColorCustom => '自定义';
+
+  @override
+  String get cardFooterColorCustomTitle => '自定义卡片底色';
+
+  @override
+  String get cardFooterColorHexHint => '#RRGGBB';
+
+  @override
+  String get cardFooterColorInvalidHex => '请输入 #RRGGBB 格式的颜色';
 }
 
 /// The translations for Chinese, using the Han script (`zh_Hant`).
@@ -7304,4 +7373,73 @@ class SZhHant extends SZh {
 
   @override
   String get playlistDisplayFormatList => '列表';
+
+  @override
+  String get localSubtitleBadge => '本地字幕';
+
+  @override
+  String get onlineSubtitleBadge => '線上字幕';
+
+  @override
+  String get localSourceBadge => '本地音源';
+
+  @override
+  String get onlineCardFooterColor => '線上音源卡片底色';
+
+  @override
+  String get onlineCardFooterColorDesc => '僅線上音源、沒有本地音聲的作品使用這個底色';
+
+  @override
+  String get localCardFooterColor => '本地音源卡片底色';
+
+  @override
+  String get localCardFooterColorDesc => '支援本地音源播放的作品使用這個底色';
+
+  @override
+  String get cardFooterColorPink => '粉紅';
+
+  @override
+  String get cardFooterColorLightBlue => '淡藍';
+
+  @override
+  String get cardFooterColorLightGreen => '淺綠';
+
+  @override
+  String get cardFooterColorLightYellow => '淡黃';
+
+  @override
+  String get cardFooterColorLightPurple => '淡紫';
+
+  @override
+  String get cardFooterColorBlack => '黑色';
+
+  @override
+  String get cardFooterColorWhite => '白色';
+
+  @override
+  String get cardFooterPresetNeutral => '中性';
+
+  @override
+  String get cardFooterPresetPrimary => '主色';
+
+  @override
+  String get cardFooterPresetSecondary => '輔色';
+
+  @override
+  String get cardFooterPresetTertiary => '第三色';
+
+  @override
+  String get cardFooterColorAutoHint => '預設會跟隨目前主題自動產生；深色主題統一用暗色，淺色主題統一用亮色';
+
+  @override
+  String get cardFooterColorCustom => '自訂';
+
+  @override
+  String get cardFooterColorCustomTitle => '自訂卡片底色';
+
+  @override
+  String get cardFooterColorHexHint => '#RRGGBB';
+
+  @override
+  String get cardFooterColorInvalidHex => '請輸入 #RRGGBB 格式的顏色';
 }

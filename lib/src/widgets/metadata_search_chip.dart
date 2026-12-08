@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../screens/search_result_screen.dart';
+import '../utils/card_footer_palette.dart';
 
-enum MetadataChipTone {
-  primary,
-  secondary,
-  tertiary,
-}
+enum MetadataChipTone { primary, secondary, tertiary }
 
 class MetadataSearchChip extends StatelessWidget {
   final String label;
@@ -15,6 +12,7 @@ class MetadataSearchChip extends StatelessWidget {
   final Map<String, dynamic> searchParams;
   final MetadataChipTone chipTone;
   final MetadataChipTone? customTone;
+  final MetadataChipStyle? style;
   final VoidCallback? onDeleted;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -39,6 +37,7 @@ class MetadataSearchChip extends StatelessWidget {
     required this.searchParams,
     required this.chipTone,
     this.customTone,
+    this.style,
     this.onDeleted,
     this.onTap,
     this.onLongPress,
@@ -75,6 +74,7 @@ class MetadataSearchChip extends StatelessWidget {
           decoration: BoxDecoration(
             color: _containerColor(colors.container),
             borderRadius: BorderRadius.circular(borderRadius ?? 12),
+            border: style == null ? null : Border.all(color: style!.border),
           ),
           child: Text(
             label,
@@ -89,19 +89,25 @@ class MetadataSearchChip extends StatelessWidget {
     }
 
     final colors = _colorsFor(context, chipTone);
-    final side = outlined
-        ? BorderSide(
-            color: Theme.of(context).colorScheme.outline.withValues(alpha: 0.3),
-          )
-        : null;
+    final side = style != null
+        ? BorderSide(color: style!.border)
+        : (outlined
+              ? BorderSide(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.outline.withValues(alpha: 0.3),
+                )
+              : null);
     final labelStyle = TextStyle(
       fontSize: compact ? compactFontSize : null,
       color: _labelColor(colors.onContainer),
     );
-    final effectivePadding =
-        compact ? const EdgeInsets.symmetric(horizontal: 4, vertical: 0) : null;
-    final tapTargetSize =
-        shrinkWrapTapTarget ? MaterialTapTargetSize.shrinkWrap : null;
+    final effectivePadding = compact
+        ? const EdgeInsets.symmetric(horizontal: 4, vertical: 0)
+        : null;
+    final tapTargetSize = shrinkWrapTapTarget
+        ? MaterialTapTargetSize.shrinkWrap
+        : null;
 
     if (onDeleted != null) {
       return InputChip(
@@ -131,32 +137,32 @@ class MetadataSearchChip extends StatelessWidget {
     );
   }
 
-  _MetadataChipColors _colorsFor(
-    BuildContext context,
-    MetadataChipTone tone,
-  ) {
+  _MetadataChipColors _colorsFor(BuildContext context, MetadataChipTone tone) {
+    if (style != null) {
+      return _MetadataChipColors(style!.background, style!.foreground);
+    }
     final colorScheme = Theme.of(context).colorScheme;
     return switch (tone) {
       MetadataChipTone.primary => _MetadataChipColors(
-          colorScheme.primaryContainer,
-          colorScheme.onPrimaryContainer,
-        ),
+        colorScheme.primaryContainer,
+        colorScheme.onPrimaryContainer,
+      ),
       MetadataChipTone.secondary => _MetadataChipColors(
-          colorScheme.secondaryContainer,
-          colorScheme.onSecondaryContainer,
-        ),
+        colorScheme.secondaryContainer,
+        colorScheme.onSecondaryContainer,
+      ),
       MetadataChipTone.tertiary => _MetadataChipColors(
-          colorScheme.tertiaryContainer,
-          colorScheme.onTertiaryContainer,
-        ),
+        colorScheme.tertiaryContainer,
+        colorScheme.onTertiaryContainer,
+      ),
     };
   }
 
   Color _containerColor(Color color) =>
-      muted ? color.withValues(alpha: 0.5) : color;
+      muted && style == null ? color.withValues(alpha: 0.5) : color;
 
   Color _labelColor(Color color) =>
-      muted ? color.withValues(alpha: 0.55) : color;
+      muted && style == null ? color.withValues(alpha: 0.55) : color;
 
   void _openSearchResult(BuildContext context) {
     if (logName != null) {

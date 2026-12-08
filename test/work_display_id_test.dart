@@ -42,5 +42,15 @@ void main() {
 
       expect(work.copyWith(sourceId: 'VJ012345').displayId, 'VJ012345');
     });
+
+    test('reads one-station create_date when created_at is absent', () {
+      final work = Work.fromJson(const {
+        'id': 1714306,
+        'title': 'Date fallback',
+        'create_date': '2026-10-02',
+      });
+
+      expect(work.createdAt, '2026-10-02');
+    });
   });
 }

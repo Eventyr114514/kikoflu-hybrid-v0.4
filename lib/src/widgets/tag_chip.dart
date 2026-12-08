@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../models/work.dart';
+import '../utils/card_footer_palette.dart';
 import '../utils/tag_localizer.dart';
 import 'metadata_search_chip.dart';
 
@@ -15,6 +16,7 @@ class TagChip extends StatelessWidget {
   final EdgeInsetsGeometry? padding;
   final double? borderRadius;
   final FontWeight? fontWeight;
+  final MetadataChipStyle? style;
 
   const TagChip({
     super.key,
@@ -27,6 +29,7 @@ class TagChip extends StatelessWidget {
     this.padding,
     this.borderRadius,
     this.fontWeight,
+    this.style,
   });
 
   @override
@@ -41,6 +44,7 @@ class TagChip extends StatelessWidget {
       searchParams: {'tagId': tag.id, 'tagName': tag.name},
       chipTone: MetadataChipTone.secondary,
       customTone: MetadataChipTone.primary,
+      style: style,
       muted: tag.isUserAdded,
       onDeleted: onDeleted,
       onTap: onTap,

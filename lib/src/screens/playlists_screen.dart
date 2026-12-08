@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../l10n/app_localizations.dart';
 import '../providers/playlists_provider.dart';
+import '../providers/local_source_provider.dart';
 import '../providers/auth_provider.dart';
 import '../utils/l10n_extensions.dart';
 import '../widgets/playlist_card.dart';
@@ -10,6 +11,7 @@ import '../utils/scroll_optimization.dart';
 import '../models/playlist.dart' show PlaylistPrivacy;
 import '../widgets/responsive_dialog.dart';
 import '../widgets/settings_option_dialog.dart';
+import '../widgets/task_progress_dialog.dart';
 import 'playlist_detail_screen.dart';
 
 class PlaylistsScreen extends ConsumerStatefulWidget {
@@ -47,6 +49,28 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen>
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshPlaylists() async {
+    final controller = showTaskProgress(context, title: '刷新歌单');
+    try {
+      controller.update(phase: '读取歌单', message: '正在刷新歌单列表…');
+      await ref.read(playlistsProvider.notifier).refresh();
+      final state = ref.read(playlistsProvider);
+      if (state.error != null && state.playlists.isEmpty) {
+        controller.fail(state.error!);
+        return;
+      }
+      if (state.fromSnapshot) {
+        controller.finish(
+          message: 'one 站不可用，已载入本地快照：${state.playlists.length} 个歌单',
+        );
+      } else {
+        controller.finish(message: '已刷新：${state.playlists.length} 个歌单');
+      }
+    } catch (e) {
+      controller.fail('刷新失败：$e');
+    }
   }
 
   /// 显示创建播放列表对话框
@@ -450,7 +474,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen>
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(
-              onPressed: () => ref.read(playlistsProvider.notifier).refresh(),
+              onPressed: _refreshPlaylists,
               icon: const Icon(Icons.refresh),
               label: Text(S.of(context).retry),
             ),
@@ -498,14 +522,19 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen>
       );
     }
 
+    final localOnly = ref.read(forceLocalOnlyProvider);
+    final readOnlySnapshot = state.fromSnapshot || localOnly;
+
     return Scaffold(
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showCreatePlaylistDialog,
-        tooltip: S.of(context).createPlaylist,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: readOnlySnapshot
+          ? null
+          : FloatingActionButton(
+              onPressed: _showCreatePlaylistDialog,
+              tooltip: S.of(context).createPlaylist,
+              child: const Icon(Icons.add),
+            ),
       body: RefreshIndicator(
-        onRefresh: ref.read(playlistsProvider.notifier).refresh,
+        onRefresh: _refreshPlaylists,
         child: _buildListView(state),
       ),
     );
@@ -541,7 +570,7 @@ class _PlaylistsScreenState extends ConsumerState<PlaylistsScreen>
         scrollDuration: const Duration(milliseconds: 500),
         scrollCurve: Curves.easeInOut,
       ),
-      onRetry: ref.read(playlistsProvider.notifier).refresh,
+      onRetry: _refreshPlaylists,
       sliversBefore: [
         SliverPadding(
           padding: EdgeInsets.fromLTRB(16, widget.topInset + 16, 16, 8),

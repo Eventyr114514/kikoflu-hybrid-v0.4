@@ -4,27 +4,21 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kikoeru_flutter/src/services/local_library_service.dart';
 
-/// 本地库索引与命中校验（测试数据通过环境变量提供）。
+/// 迁移后校验：新根 G:\26 ASMR 能被索引，且线上真实云端轨能命中新位置的本地文件。
 void main() {
-  final newRoot = Platform.environment['FLU_TEST_LIBRARY_ROOT'] ?? '';
-  final treePath = Platform.environment['FLU_TEST_TREE_JSON'] ?? '';
+  const newRoot = r'G:\26 ASMR';
 
   test('新根目录索引与命中校验', () async {
-    if (newRoot.isEmpty || treePath.isEmpty) {
-      print('未设置 FLU_TEST_LIBRARY_ROOT / FLU_TEST_TREE_JSON，跳过');
-      return;
-    }
-
     final sw = Stopwatch()..start();
     final count = await LocalLibraryService.indexedWorkCount(
       forceRebuild: true,
       rootOverride: newRoot,
     );
-    print('索引: $count 个番号作品，耗时 ${sw.elapsedMilliseconds}ms');
-    expect(count, greaterThan(0));
+    print('G 盘索引: $count 个番号作品，耗时 ${sw.elapsedMilliseconds}ms');
+    expect(count, greaterThan(1400));
 
     final raw = jsonDecode(
-      File(treePath).readAsStringSync(),
+      File(r'D:\Tool\tmp\rj01707990-tree.json').readAsStringSync(),
     );
     final audios = <dynamic>[];
     void walk(dynamic n) {

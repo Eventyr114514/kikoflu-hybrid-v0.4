@@ -4,10 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/works_provider.dart';
+import '../providers/settings_provider.dart';
 import '../providers/local_source_provider.dart';
+import '../providers/auth_provider.dart';
 import '../services/local_source_service.dart';
+import '../services/proxy_config.dart';
 import '../services/diag_log.dart';
-import '../widgets/scan_result_toast.dart';
+import '../widgets/task_progress_dialog.dart';
 import '../utils/scroll_optimization.dart';
 import '../widgets/sort_dialog.dart';
 import '../widgets/works_grid_view.dart';
@@ -22,6 +25,7 @@ import '../utils/l10n_extensions.dart';
 import '../utils/system_ui_style.dart';
 import '../utils/ui_tokens.dart';
 import '../widgets/async_state_view.dart';
+import 'startup_features_dialog.dart';
 
 class WorksScreen extends ConsumerStatefulWidget {
   const WorksScreen({super.key});
@@ -36,6 +40,7 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
 
   int _slideDirection = 0;
   bool _smartRefreshing = false;
+  bool _startupScanRunning = false;
   final Map<DisplayMode, double> _scrollPositions = {
     for (final mode in DisplayMode.values) mode: 0.0,
   };
@@ -56,56 +61,124 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
     });
   }
 
-  /// 顶栏刷新：本地库永远刷；在线模式下顺带探一次 one 站，给出在线/离线结论。
+  /// 顶栏刷新：
+  /// - 在线模式：重读系统代理 → 探 one 站（成功/超时写入弹窗）→ 扫本地库；
+  /// - 仅本地模式：不碰 one 站，直接扫本地库；
+  /// 两种模式都使用同一个扫描服务和同一个进度/结果弹窗。
+  Future<bool> _probeOneStation(TaskProgressController controller) async {
+    controller.update(phase: '连接 one 站', message: '正在用当前网络状态连接 one 站…');
+    await ProxyConfig.refreshSystemProxy();
+    final sw = Stopwatch()..start();
+    try {
+      await ref
+          .read(kikoeruApiServiceProvider)
+          .getWorks(page: 1, pageSize: 1)
+          .timeout(const Duration(seconds: 8));
+      controller.update(
+        phase: 'one 站可用',
+        message: 'one 站连接成功（${sw.elapsedMilliseconds}ms）',
+      );
+      return true;
+    } catch (e) {
+      controller.update(
+        phase: 'one 站不可用',
+        message: 'one 站连接失败/超时（${sw.elapsedMilliseconds}ms），已切本地库',
+      );
+      DiagLog.add('[refresh] one 站探活失败: $e');
+      return false;
+    }
+  }
+
   Future<void> _smartRefresh() async {
     if (_smartRefreshing) return;
     setState(() => _smartRefreshing = true);
     final localOnly = ref.read(forceLocalOnlyProvider);
+    final controller = showTaskProgress(
+      context,
+      title: localOnly ? '扫描本地库' : '刷新首页',
+    );
     try {
       final service = LocalSourceService.instance;
       service.invalidate();
-      final added = await service.scanOnceForNewWorks(force: true);
-      final total = await service.worksTotalCount();
-      await ref.read(worksProvider.notifier).refresh(resetPage: true);
-      if (!mounted) return;
+      final proxyOk = localOnly ? null : await _probeOneStation(controller);
 
-      if (localOnly) {
-        SnackBarUtil.showInfo(
-          context,
-          added > 0
-              ? '本地库已更新：新增 $added 部，当前 ${total < 0 ? '?' : total} 部'
-              : '本地库已刷新：当前 ${total < 0 ? '?' : total} 部，无新增',
+      controller.update(phase: '扫描本地库', message: '正在扫描新入库文件…');
+      final result = await service.scanLibrary(
+        onProgress: controller.applyScan,
+      );
+
+      if (!result.success) {
+        controller.fail(
+          '${result.message}${result.error == null ? '' : '：${result.error}'}',
         );
+        DiagLog.add('[refresh] 扫描失败: ${result.error ?? result.message}');
         return;
       }
 
-      final offlineFromRemote = ref.read(worksProvider).offlineFromRemote;
-      final remoteOk = !offlineFromRemote;
-      DiagLog.add('[refresh] localOnly=$localOnly added=$added total=$total '
-          'remoteOk=$remoteOk');
-      if (!mounted) return;
-      final localPart =
-          added > 0 ? '本地新增 $added 部（共 ${total < 0 ? '?' : total} 部）' : '本地无新增';
-      SnackBarUtil.showInfo(
-        context,
-        remoteOk ? 'one 站可用 · $localPart' : 'one 站连不上，已切本地库 · $localPart',
+      controller.update(phase: '刷新列表', message: '扫描完成，正在重新加载首页…');
+      await ref.read(worksProvider.notifier).refresh(resetPage: true);
+
+      final totalText = result.totalAfter < 0 ? '?' : '${result.totalAfter}';
+      final summary = result.added > 0
+          ? '新增 ${result.added} 部，当前 $totalText 部'
+          : '无新增，当前 $totalText 部';
+      final remoteSummary = proxyOk == null
+          ? '仅本地'
+          : (proxyOk ? 'one 站可用' : 'one 站超时，已切本地');
+      controller.finish(message: '$remoteSummary · $summary');
+      DiagLog.add(
+        '[refresh] localOnly=$localOnly added=${result.added} '
+        'total=${result.totalAfter} remoteOk=${proxyOk ?? 'skip'}',
       );
+    } catch (e) {
+      controller.fail('刷新失败：$e');
+      DiagLog.add('[refresh] 异常: $e');
     } finally {
       if (mounted) setState(() => _smartRefreshing = false);
     }
   }
 
-  /// 启动扫一次库（不常驻监听）。有新增才弹提示，顺手刷新列表。
+  /// 启动扫一次库（不常驻监听）。有新增才刷新列表；
+  /// 扫描期间同样显示进度弹窗，结束时汇报新增/总数（用户要求所有入库可见）。
   Future<void> _runStartupScan() async {
-    final added = await LocalSourceService.instance.scanOnceForNewWorks();
-    if (added <= 0 || !mounted) return;
-    await ref.read(worksProvider.notifier).refresh();
+    if (_startupScanRunning || LocalSourceService.startupScanStarted) return;
+    // 首次启动的「功能一览」可能还开着；等它关闭再弹扫描进度，避免叠窗。
+    while (StartupFeaturesDialog.isShowing && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
     if (!mounted) return;
-    ScanResultToast.show(
-      context,
-      added,
-      onTap: () => ref.read(worksProvider.notifier).refresh(),
-    );
+    _startupScanRunning = true;
+    final controller = showTaskProgress(context, title: '检查本地库');
+    try {
+      controller.update(phase: '准备扫描', message: '正在检查本地文件与库状态…');
+      final result = await LocalSourceService.instance.scanOnceForNewWorks(
+        onProgress: controller.applyScan,
+      );
+      if (!mounted) return;
+      if (result == null) {
+        controller.fail('本地服务未就绪，已跳过启动扫描');
+        return;
+      }
+      if (!result.success) {
+        controller.fail(
+          '${result.message}${result.error == null ? '' : '：${result.error}'}',
+        );
+        return;
+      }
+      await ref.read(worksProvider.notifier).refresh();
+      if (!mounted) return;
+      final total = result.totalAfter < 0 ? '?' : '${result.totalAfter}';
+      controller.finish(
+        message: result.added > 0
+            ? '新增 ${result.added} 部，当前 $total 部'
+            : '无新增，当前 $total 部',
+      );
+    } catch (e) {
+      controller.fail('启动扫描失败：$e');
+      DiagLog.add('[scan] 启动扫描异常: $e');
+    } finally {
+      _startupScanRunning = false;
+    }
   }
 
   @override
@@ -116,7 +189,8 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
 
   void _showSortDialog(BuildContext context) {
     final displayMode = ref.read(worksProvider).displayMode;
-    final isRecommendMode = displayMode == DisplayMode.popular ||
+    final isRecommendMode =
+        displayMode == DisplayMode.popular ||
         displayMode == DisplayMode.recommended;
 
     if (isRecommendMode) {
@@ -228,33 +302,32 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context); // 必须调用以保持状态
-    ref.listen<WorksState>(
-      worksProvider,
-      (previous, next) {
-        if (!mounted) return;
-        if (previous == null) return;
-        if (previous.displayMode == next.displayMode) return;
+    ref.listen<WorksState>(worksProvider, (previous, next) {
+      if (!mounted) return;
+      if (previous == null) return;
+      if (previous.displayMode == next.displayMode) return;
 
-        final prevIndex = DisplayMode.values.indexOf(previous.displayMode);
-        final nextIndex = DisplayMode.values.indexOf(next.displayMode);
+      final prevIndex = DisplayMode.values.indexOf(previous.displayMode);
+      final nextIndex = DisplayMode.values.indexOf(next.displayMode);
 
-        setState(() {
-          _slideDirection = nextIndex >= prevIndex ? 1 : -1;
-        });
+      setState(() {
+        _slideDirection = nextIndex >= prevIndex ? 1 : -1;
+      });
 
-        _restoreScrollPosition(next.displayMode);
-      },
-    );
+      _restoreScrollPosition(next.displayMode);
+    });
     final worksState = ref.watch(worksProvider);
-    final isRecommendMode = worksState.displayMode == DisplayMode.popular ||
+    final isRecommendMode =
+        worksState.displayMode == DisplayMode.popular ||
         worksState.displayMode == DisplayMode.recommended;
 
     final horizontalPadding = FloatingToolbarLayout.horizontalPadding(context);
     final topPadding = MediaQuery.paddingOf(context).top;
     final toolbarTop = topPadding + 8;
     final contentTopPadding = toolbarTop + 56;
-    final systemOverlayStyle =
-        transparentSystemBarsForBrightness(Theme.of(context).brightness);
+    final systemOverlayStyle = transparentSystemBarsForBrightness(
+      Theme.of(context).brightness,
+    );
 
     return AnnotatedRegion(
       value: systemOverlayStyle,
@@ -376,10 +449,7 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
     await notifier.setEnabled(next);
     await ref.read(worksProvider.notifier).refresh();
     if (!mounted) return;
-    SnackBarUtil.showInfo(
-      context,
-      next ? '已切换到仅本地库' : '已回到在线 + 本地合并',
-    );
+    SnackBarUtil.showInfo(context, next ? '已切换到仅本地库' : '已回到在线 + 本地合并');
   }
 
   List<FloatingFeedToolAction> _buildToolActions(
@@ -387,8 +457,9 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
     WorksState worksState, {
     required bool isRecommendMode,
   }) {
-    final subtitleMode =
-        SubtitleFilterMode.fromValue(worksState.subtitleFilter);
+    final subtitleMode = SubtitleFilterMode.fromValue(
+      worksState.subtitleFilter,
+    );
     return [
       FloatingFeedToolAction(
         icon: _getLayoutIcon(worksState.layoutType),
@@ -431,7 +502,9 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: theme.colorScheme.secondaryContainer.withValues(alpha: 0.6),
+              color: theme.colorScheme.secondaryContainer.withValues(
+                alpha: 0.6,
+              ),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -462,10 +535,7 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
     );
   }
 
-  Widget _buildLayoutView(
-    WorksState worksState,
-    EdgeInsetsGeometry padding,
-  ) {
+  Widget _buildLayoutView(WorksState worksState, EdgeInsetsGeometry padding) {
     final notifier = ref.read(worksProvider.notifier);
     return WorksGridView(
       works: worksState.works,
@@ -479,8 +549,9 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
       hasMore: worksState.hasMore,
       error: worksState.error,
       loadMoreError: null,
-      onLoadMore:
-          worksState.displayMode == DisplayMode.all ? null : notifier.loadMore,
+      onLoadMore: worksState.displayMode == DisplayMode.all
+          ? null
+          : notifier.loadMore,
       onRetry: notifier.refresh,
       onRefresh: worksState.works.isEmpty ? null : notifier.refresh,
       pagination: worksState.displayMode == DisplayMode.all
@@ -493,20 +564,26 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
               onPreviousPage: notifier.previousPage,
               onNextPage: notifier.nextPage,
               onGoToPage: notifier.goToPage,
+              pageSizeOptions: PageSizeNotifier.availableSizes,
+              onPageSizeChanged: (size) {
+                ref.read(pageSizeProvider.notifier).updatePageSize(size);
+              },
               nextPageOnOverscroll: true,
               scrollDuration: const Duration(milliseconds: 500),
               scrollCurve: Curves.easeInOut,
               extraBuilder: worksState.rawWorks.length > worksState.works.length
                   ? (context) => Text(
-                        S.of(context).pageExcludedNWorks(
-                              worksState.rawWorks.length -
-                                  worksState.works.length,
-                            ),
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          fontSize: 12,
-                        ),
-                      )
+                      S
+                          .of(context)
+                          .pageExcludedNWorks(
+                            worksState.rawWorks.length -
+                                worksState.works.length,
+                          ),
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    )
                   : null,
             )
           : null,
@@ -530,8 +607,8 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
         message: Text(
           error.toString(),
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
           textAlign: TextAlign.center,
         ),
         action: ElevatedButton.icon(
@@ -553,8 +630,8 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
         message: Text(
           S.of(context).checkNetworkOrRetry,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       ),
       endBuilder: (context) => Padding(
@@ -582,7 +659,9 @@ class _WorksScreenState extends ConsumerState<WorksScreen>
             if (worksState.rawWorks.length > worksState.works.length) ...[
               const SizedBox(height: 8),
               Text(
-                S.of(context).excludedNWorks(
+                S
+                    .of(context)
+                    .excludedNWorks(
                       worksState.rawWorks.length - worksState.works.length,
                     ),
                 style: TextStyle(

@@ -25,8 +25,11 @@ class SubtitleLibraryNotifier extends StateNotifier<Set<int>> {
     try {
       await SubtitleLibraryService.ensureInitialized();
       final ids = await SubtitleDatabase.instance.getDistinctWorkIds();
+      // 配置了 zip 源目录时，首页也要能显示“本地字幕”角标；
+      // 这里合并源目录索引里的番号，不解压任何文件。
+      final sourceIds = await SubtitleLibraryService.getSourceWorkIds();
       if (mounted) {
-        state = ids;
+        state = {...ids, ...sourceIds};
       }
     } catch (e) {
       // 数据库尚未初始化时回退到旧方式

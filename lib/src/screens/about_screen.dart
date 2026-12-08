@@ -18,10 +18,10 @@ class AboutScreen extends ConsumerStatefulWidget {
 }
 
 class _AboutScreenState extends ConsumerState<AboutScreen> {
-  static final Uri _repoUri =
-      Uri.parse('https://github.com/pa-jesusf/KikoFlu');
+  static final Uri _repoUri = Uri.parse('https://github.com/pa-jesusf/KikoFlu');
 
-  /// 本作仓库；仓库创建后保持这个地址即可。
+  /// 本作仓库。仓库名沿用 V0.4（保持旧 Release / 链接可用），
+  /// 内容与最新版本已更新到 V0.5。
   static const String _myRepoUrl =
       'https://github.com/Eventyr114514/kikoflu-hybrid-v0.4';
   static const String _baseProjectVersion = '3.8.2';
@@ -129,8 +129,9 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                     title: Text(
                       S.of(context).newVersionFound,
                       style: TextStyle(
-                        color:
-                            Theme.of(context).colorScheme.onSecondaryContainer,
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.onSecondaryContainer,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -138,8 +139,9 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                       '${updateInfo.source}仓库有更新：'
                       'v${updateInfo.latestVersion}（当前基于 v${updateInfo.currentVersion}）',
                       style: TextStyle(
-                        color:
-                            Theme.of(context).colorScheme.onSecondaryContainer,
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.onSecondaryContainer,
                       ),
                     ),
                     trailing: Icon(
@@ -157,7 +159,8 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   icon: Icons.verified,
                   iconColor: primaryColor,
                   title: S.of(context).versionInfo,
-                  subtitle: '本版 V${data.version}\n'
+                  subtitle:
+                      '本版 KikoFlu Hybrid V${data.version}\n'
                       '本项目基于 KikoFlu $_baseProjectVersion 制作的开源项目',
                   trailing: isCheckingUpdate
                       ? const SizedBox(
@@ -245,9 +248,9 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
         mode: LaunchMode.externalApplication,
       );
       if (!launched && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(S.of(context).cannotOpenLink)),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(S.of(context).cannotOpenLink)));
       }
     } catch (error) {
       if (!mounted) return;
@@ -288,9 +291,9 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
       }
     } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(S.of(context).checkUpdateFailed)),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(S.of(context).checkUpdateFailed)));
     } finally {
       if (mounted) {
         ref.read(isCheckingUpdateProvider.notifier).state = false;
@@ -306,9 +309,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
           title: Text(S.of(context).openSourceLicense),
           content: SizedBox(
             width: double.maxFinite,
-            child: SingleChildScrollView(
-              child: SelectableText(license),
-            ),
+            child: SingleChildScrollView(child: SelectableText(license)),
           ),
           actions: [
             TextButton(

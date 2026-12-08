@@ -65,10 +65,17 @@ class _SubtitleLibraryScreenState extends ConsumerState<SubtitleLibraryScreen> {
   void initState() {
     super.initState();
     _cacheUpdateSubscription =
-        SubtitleLibraryService.onCacheUpdated.listen((_) {
-      if (mounted) {
-        _loadFiles();
+        SubtitleLibraryService.onCacheUpdated.listen((_) async {
+      if (!mounted) return;
+      final dir = await SubtitleLibraryService.getSubtitleLibraryDirectory();
+      if (!mounted) return;
+      if (_rootPath != dir.path) {
+        setState(() {
+          _rootPath = dir.path;
+          _currentPath = dir.path;
+        });
       }
+      _loadFiles();
     });
     _initRootPath();
   }

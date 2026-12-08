@@ -52,7 +52,7 @@ class LanShareService {
     return candidates.first;
   }
 
-  /// 本机地址（带端口），例如 http://192.168.x.x:18891。
+  /// 本机地址（带端口），例如 http://192.168.2.12:18891。
   Future<String?> detectAddress() async {
     final ip = await pickIpv4();
     if (ip == null) return null;

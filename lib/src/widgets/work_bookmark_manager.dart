@@ -26,6 +26,7 @@ class WorkBookmarkManager {
     required int? currentRating,
     required Function(String? newProgress, int? newRating) onChanged,
     String? workTitle,
+    bool showPlaylistAction = true,
   }) async {
     final s = S.of(context);
     final result = await ReviewProgressDialog.show(
@@ -35,6 +36,7 @@ class WorkBookmarkManager {
       title: s.markWork,
       workId: workId,
       workTitle: workTitle,
+      showPlaylistAction: showPlaylistAction,
     );
 
     if (result == null || !context.mounted) {

@@ -53,9 +53,9 @@ void _setEnv(String key, String value) {
     try {
       final setEnvironmentVariable = ffi.DynamicLibrary.open('kernel32.dll')
           .lookupFunction<
-              ffi.Int32 Function(ffi.Pointer<Utf16>, ffi.Pointer<Utf16>),
-              int Function(ffi.Pointer<Utf16>,
-                  ffi.Pointer<Utf16>)>('SetEnvironmentVariableW');
+            ffi.Int32 Function(ffi.Pointer<Utf16>, ffi.Pointer<Utf16>),
+            int Function(ffi.Pointer<Utf16>, ffi.Pointer<Utf16>)
+          >('SetEnvironmentVariableW');
       setEnvironmentVariable(keyNative, valueNative);
     } finally {
       calloc.free(keyNative);
@@ -65,9 +65,11 @@ void _setEnv(String key, String value) {
     final keyNative = key.toNativeUtf8();
     final valueNative = value.toNativeUtf8();
     try {
-      final setenv = ffi.DynamicLibrary.process().lookupFunction<
-          ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Int32),
-          int Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int)>('setenv');
+      final setenv = ffi.DynamicLibrary.process()
+          .lookupFunction<
+            ffi.Int32 Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, ffi.Int32),
+            int Function(ffi.Pointer<Utf8>, ffi.Pointer<Utf8>, int)
+          >('setenv');
       setenv(keyNative, valueNative, 1);
     } finally {
       calloc.free(keyNative);
@@ -192,7 +194,8 @@ video=no
 sub-auto=no
 ''';
       } else if (Platform.isLinux) {
-        configContent = '''
+        configContent =
+            '''
 audio-spdif=ac3,dts,eac3
 volume-max=400
 log-file=${p.join(configDir.path, 'mpv_debug.log')}
@@ -201,7 +204,8 @@ video=no
 sub-auto=no
 ''';
       } else {
-        configContent = '''
+        configContent =
+            '''
 ao=coreaudio
 audio-exclusive=yes
 audio-spdif=ac3,dts,eac3
@@ -229,7 +233,8 @@ video=no
 sub-auto=no
 ''';
       } else {
-        configContent = '''
+        configContent =
+            '''
 volume-max=400
 log-file=${p.join(configDir.path, 'mpv_debug.log')}
 msg-level=all=v
@@ -238,8 +243,9 @@ sub-auto=no
 ''';
       }
       await configFile.writeAsString(configContent);
-      LogService.instance
-          .captureOutput('[Audio] Updated mpv.conf: Video Disabled');
+      LogService.instance.captureOutput(
+        '[Audio] Updated mpv.conf: Video Disabled',
+      );
     }
   } catch (e) {
     LogService.instance.captureOutput('[Audio] Error configuring mpv: $e');
@@ -249,9 +255,9 @@ sub-auto=no
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // V0.4 发布包使用独立的偏好前缀：同一台电脑以前装过 FLU 时，
-  // 旧账号、旧入库目录、旧主题也不会混进发布包。个人版不传这个 define，
-  // 继续沿用原来的 flutter. 前缀，数据不动。
+  // 发布包沿用 V0.4 起的独立偏好前缀：同一台电脑以前装过 FLU 时，
+  // 旧账号、旧入库目录、旧主题也不会混进发布包；V0.4 → V0.5 升级时
+  // 已有设置也能继续读取。个人版不传这个 define，继续沿用原来的 flutter. 前缀。
   if (const bool.fromEnvironment('FLU_RELEASE', defaultValue: false)) {
     SharedPreferences.setPrefix('flu.v04.');
   }
@@ -284,10 +290,7 @@ void main(List<String> args) async {
     // Initialize window manager for the new window
     await windowManager.ensureInitialized();
 
-    runApp(DesktopFloatingLyric(
-      windowId: windowId,
-      arguments: argument,
-    ));
+    runApp(DesktopFloatingLyric(windowId: windowId, arguments: argument));
     return;
   }
 
@@ -459,8 +462,9 @@ class _KikoeruAppState extends ConsumerState<KikoeruApp>
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
-      PlaybackHistoryService.instance
-          .flushNow(reason: FlushReason.appBackground);
+      PlaybackHistoryService.instance.flushNow(
+        reason: FlushReason.appBackground,
+      );
       AudioPlayerService.instance.persistPlaybackPosition();
     }
   }
@@ -522,12 +526,12 @@ class _KikoeruAppState extends ConsumerState<KikoeruApp>
         // 根据用户设置决定是否使用动态颜�?
         final ColorScheme? lightScheme =
             themeSettings.colorSchemeType == ColorSchemeType.dynamic
-                ? lightDynamic
-                : null;
+            ? lightDynamic
+            : null;
         final ColorScheme? darkScheme =
             themeSettings.colorSchemeType == ColorSchemeType.dynamic
-                ? darkDynamic
-                : null;
+            ? darkDynamic
+            : null;
 
         // 根据用户设置决定主题模式
         final requestedMode = switch (themeSettings.themeMode) {

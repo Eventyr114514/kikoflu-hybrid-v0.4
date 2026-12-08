@@ -7,8 +7,10 @@ import '../utils/snackbar_util.dart';
 import '../../l10n/app_localizations.dart';
 
 import '../models/work.dart';
+import '../models/library_scan.dart';
 import '../providers/auth_provider.dart';
 import '../providers/local_source_provider.dart';
+import '../providers/subtitle_library_provider.dart';
 import '../widgets/scrollable_appbar.dart';
 import '../services/work_track_file_builder.dart';
 import '../utils/system_ui_style.dart';
@@ -21,6 +23,9 @@ import '../widgets/rating_detail_popup.dart';
 import '../services/translation_service.dart';
 import '../widgets/download_fab.dart';
 import '../providers/work_detail_display_provider.dart';
+import '../providers/work_playlist_membership_provider.dart';
+import '../utils/server_utils.dart';
+import '../widgets/add_to_playlist_dialog.dart';
 import '../widgets/work_detail/tag_vote_dialog.dart';
 import '../widgets/work_detail/add_tag_dialog.dart';
 import '../widgets/work_detail/recommendation_section.dart';
@@ -32,6 +37,7 @@ import '../widgets/work_detail/work_cover_frame.dart';
 import '../widgets/work_detail/work_detail_responsive_layout.dart';
 import '../widgets/work_detail/work_detail_error_banner.dart';
 import '../widgets/work_detail/work_progress_action_button.dart';
+import '../widgets/task_progress_dialog.dart';
 
 import '../widgets/image_gallery_screen.dart';
 
@@ -53,6 +59,8 @@ class WorkDetailScreen extends ConsumerStatefulWidget {
 
 class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
   Work? _detailedWork;
+  Work? _localWorkDetail;
+  Work? _oneStationWork;
   String? _errorMessage;
   bool _showHDImage = false; // 控制是否显示高清图片
   ImageProvider? _hdImageProvider; // 预加载的高清图片
@@ -63,17 +71,19 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
   bool _preferLocalSource = true; // 播放音源：默认本地源
   bool _isOpeningFileSelection = false; // iOS上防止快速重复点击造成对话框立即关闭
   bool _isOpeningProgressDialog = false; // 防止标记状态对话框重复快速打开
+  bool _refreshingWork = false;
   final FileExplorerController _fileExplorerController =
       FileExplorerController();
 
   /// 列表卡上带“本地”角标的作品，或当前详情只能从本地库取到。
   bool get _isLocalMarkedWork =>
       widget.work.localSource ||
+      _localWorkDetail != null ||
       (_detailedWork?.localSource ?? false) ||
       _useLocalSource;
 
   /// one 站详情可用时才能切到 one 站音源；本地独有作品没有这个选项。
-  bool get _oneStationSourceAvailable => !_useLocalSource;
+  bool get _oneStationSourceAvailable => _oneStationWork != null;
 
   /// 选择本地源时，文件树也直接走本地 Kikoeru，避免 one 站文件树里
   /// 出现本地并不存在的 WAV 等格式。
@@ -372,28 +382,54 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
 
   Future<void> _loadWorkDetail() async {
     try {
-      setState(() {
-        _errorMessage = null;
-      });
-
-      Map<String, dynamic>? response;
-      try {
-        response = await ref
-            .read(kikoeruApiServiceProvider)
-            .getWork(widget.work.id);
-      } catch (e) {
-        // one 站没有或不可达时，回落到本地库
-        final local = ref.read(localSourceProvider);
-        response = await local.getWork(widget.work.id);
-        if (response == null) rethrow;
-        _useLocalSource = true;
-        _preferLocalSource = true;
+      if (mounted) {
+        setState(() {
+          _errorMessage = null;
+        });
       }
 
-      final detailedWork = Work.fromJson(response);
+      final forceLocal = ref.read(forceLocalOnlyProvider);
+      final local = ref.read(localSourceProvider);
+
+      // 本地和 one 站并行取详情：本地入库日与在线收录日都要显示，
+      // 同时 one 站详情可用时才允许切回在线音源。
+      final localFuture = local.getWork(widget.work.id);
+      Map<String, dynamic>? onlineResponse;
+      if (!forceLocal) {
+        try {
+          onlineResponse = await ref
+              .read(kikoeruApiServiceProvider)
+              .getWork(widget.work.id);
+        } catch (_) {
+          onlineResponse = null;
+        }
+      }
+      final localResponse = await localFuture;
+
+      final onlineWork = onlineResponse == null
+          ? null
+          : Work.fromJson(onlineResponse);
+      final localWork = localResponse == null
+          ? null
+          : Work.fromJson(localResponse);
+
+      Work detailedWork;
+      if (onlineWork != null) {
+        detailedWork = onlineWork;
+        _useLocalSource = false;
+        if (localWork == null) _preferLocalSource = false;
+      } else if (localWork != null) {
+        detailedWork = localWork;
+        _useLocalSource = true;
+        _preferLocalSource = true;
+      } else {
+        throw Exception(forceLocal ? '本地库中找不到该作品' : 'one 站和本地库都找不到该作品');
+      }
 
       if (mounted) {
         setState(() {
+          _localWorkDetail = localWork;
+          _oneStationWork = onlineWork;
           _detailedWork = detailedWork;
           // 更新收藏状态（从API响应中获取最新状态）
           _currentProgress = detailedWork.progress;
@@ -409,60 +445,106 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     }
   }
 
-  // 下拉刷新：强制从网络获取最新数据
-  Future<void> _refreshWorkDetail() async {
-    try {
-      setState(() {
-        _errorMessage = null;
-      });
+  Future<void> _refreshActiveWork() async {
+    if (_refreshingWork) return;
+    if (_preferLocalSource && _localWorkDetail != null) {
+      await _refreshLocalWork();
+      return;
+    }
+    if (_oneStationSourceAvailable) {
+      await _refreshOnlineWork();
+      return;
+    }
+    await _refreshLocalWork();
+  }
 
-      Map<String, dynamic>? response;
-      if (_useLocalSource) {
-        final refreshResults = await Future.wait<dynamic>([
-          ref.read(localSourceProvider).getWork(widget.work.id),
-          _fileExplorerController.refresh(forceRefresh: true),
-        ]);
-        response = refreshResults.first as Map<String, dynamic>?;
-        if (response == null) {
-          throw Exception('本地库中找不到该作品');
-        }
-      } else {
-        final apiService = ref.read(kikoeruApiServiceProvider);
-        // 元数据和文件树都必须绕过缓存，并等待两者完成后再报告刷新成功。
-        final refreshResults = await Future.wait<dynamic>([
-          apiService.getWork(widget.work.id, forceRefresh: true),
-          _fileExplorerController.refresh(forceRefresh: true),
-        ]);
-        response = refreshResults.first as Map<String, dynamic>;
+  /// 刷新本地音源对应的单个作品文件夹。
+  Future<void> _refreshLocalWork() async {
+    if (_refreshingWork) return;
+    setState(() => _refreshingWork = true);
+    final controller = showTaskProgress(context, title: '刷新本地音声');
+    controller.update(
+      showStats: false,
+      phase: '定位文件夹',
+      message: '正在定位这部作品的本地音声文件夹…',
+    );
+
+    void applyProgress(LocalWorkRefreshProgress progress) {
+      controller.update(
+        showStats: false,
+        phase: progress.phase,
+        message: progress.message,
+        total: progress.total ?? 0,
+        processed: progress.processed ?? 0,
+      );
+    }
+
+    try {
+      final local = ref.read(localSourceProvider);
+      final result = await local.refreshWork(
+        widget.work.id,
+        onProgress: applyProgress,
+      );
+      if (!result.success) {
+        controller.fail(result.error ?? result.message);
+        return;
       }
+
+      final localResponse = await local.getWork(widget.work.id);
+      final updatedLocal = localResponse == null
+          ? null
+          : Work.fromJson(localResponse);
+
+      // 本地文件清单已变化，强制重建文件树。
+      await _fileExplorerController.refresh(forceRefresh: true);
+
+      if (mounted) {
+        setState(() {
+          if (updatedLocal != null) {
+            _localWorkDetail = updatedLocal;
+            if (!_oneStationSourceAvailable || _useLocalSource) {
+              _detailedWork = updatedLocal;
+            }
+          }
+        });
+        controller.finish(message: result.summary);
+      }
+    } catch (e) {
+      controller.fail('刷新本地音声失败：$e');
+    } finally {
+      if (mounted) setState(() => _refreshingWork = false);
+    }
+  }
+
+  /// 只刷新 one 站详情（在线音源）。
+  Future<void> _refreshOnlineWork() async {
+    if (_refreshingWork) return;
+    setState(() => _refreshingWork = true);
+    final controller = showTaskProgress(context, title: '刷新在线作品详情');
+    try {
+      controller.update(phase: '读取详情', message: '正在重新读取 one 站详情与文件树…');
+      final apiService = ref.read(kikoeruApiServiceProvider);
+      final refreshResults = await Future.wait<dynamic>([
+        apiService.getWork(widget.work.id, forceRefresh: true),
+        _fileExplorerController.refresh(forceRefresh: true),
+      ]);
+      final response = refreshResults.first as Map<String, dynamic>;
       final detailedWork = Work.fromJson(response);
 
       if (mounted) {
         setState(() {
+          _oneStationWork = detailedWork;
           _detailedWork = detailedWork;
+          _useLocalSource = false;
           _currentProgress = detailedWork.progress;
           _currentRating = detailedWork.userRating;
         });
-
-        // 显示刷新成功提示
-        SnackBarUtil.showSuccess(
-          context,
-          S.of(context).refreshComplete,
-          duration: const Duration(seconds: 1),
-        );
+        controller.finish(message: 'one 站作品详情已刷新');
       }
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = S.of(context).refreshFailed(e.toString());
-        });
-
-        SnackBarUtil.showError(
-          context,
-          S.of(context).refreshFailed(e.toString()),
-          duration: const Duration(seconds: 2),
-        );
-      }
+      controller.fail('刷新在线详情失败：$e');
+    } finally {
+      if (mounted) setState(() => _refreshingWork = false);
     }
   }
 
@@ -479,6 +561,8 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
         currentProgress: _currentProgress,
         currentRating: _currentRating,
         workTitle: widget.work.title,
+        // 详情页的“添加至播放列表”已独立到顶栏，标记弹窗不再重复显示。
+        showPlaylistAction: false,
         onChanged: (newProgress, newRating) {
           // 更新本地状态
           if (mounted) {
@@ -495,6 +579,18 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
         () => _isOpeningProgressDialog = false,
       );
     }
+  }
+
+  /// 顶栏独立的“添加至播放列表”按钮：
+  /// 弹窗和内部功能沿用 AddToPlaylistDialog，只是从标记弹窗挪到顶栏。
+  Future<void> _showAddToPlaylistDialog() async {
+    await AddToPlaylistDialog.show(
+      context: context,
+      workId: widget.work.id,
+      workTitle: widget.work.title,
+    );
+    // 弹窗内可能加入/移除了歌单，回来后重新计算按钮颜色。
+    ref.invalidate(workPlaylistMembershipProvider(widget.work.id));
   }
 
   // 显示评分详情弹窗
@@ -520,6 +616,14 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     // 根据主题亮度设置状态栏图标颜色
     final brightness = Theme.of(context).brightness;
     final systemOverlayStyle = transparentSystemBarsForBrightness(brightness);
+    final authState = ref.watch(authProvider);
+    final showPlaylistButton = ServerUtils.isOfficialServer(authState.host);
+    final inAnyPlaylist = showPlaylistButton
+        ? (ref
+                  .watch(workPlaylistMembershipProvider(widget.work.id))
+                  .valueOrNull ??
+              false)
+        : false;
 
     return GlobalAudioPlayerWrapper(
       suppressLiquidGlassMiniPlayer:
@@ -545,6 +649,15 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
           backgroundColor: Colors.transparent,
           elevation: 0,
           actions: [
+            if (showPlaylistButton)
+              IconButton(
+                icon: Icon(
+                  inAnyPlaylist ? Icons.playlist_add_check : Icons.playlist_add,
+                  color: inAnyPlaylist ? const Color(0xFF3B82F6) : Colors.white,
+                ),
+                onPressed: _showAddToPlaylistDialog,
+                tooltip: S.of(context).addToPlaylist,
+              ),
             // 下载按钮
             IconButton(
               icon: const Icon(Icons.download),
@@ -584,8 +697,15 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     final effectiveHeroTag = widget.heroTag ?? 'work_cover_${widget.work.id}';
     final coverUrl = work.getCoverImageUrl(host, token: token);
     final displaySettings = ref.watch(workDetailDisplayProvider);
+    final hasLocalSubtitle = ref.watch(
+      subtitleLibraryProvider.select((ids) => ids.contains(work.id)),
+    );
+    final hasOnlineSubtitle =
+        _oneStationWork?.hasSubtitle == true ||
+        (!widget.work.localSource && work.hasSubtitle == true);
     final showSubtitleBadge =
-        displaySettings.showSubtitleTag && work.hasSubtitle == true;
+        displaySettings.showSubtitleTag &&
+        (hasLocalSubtitle || hasOnlineSubtitle);
 
     // 信息内容组件
     final infoWidget = Padding(
@@ -659,6 +779,20 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
             },
           ),
 
+          WorkLibraryDatesSection(
+            // 只有本地库作品才显示入库日；one 站独有作品不能把线上
+            // created_at 冒充成本地入库时间。
+            localCreatedAt:
+                _localWorkDetail?.createdAt ??
+                (widget.work.localSource ? widget.work.createdAt : null),
+            oneStationCreatedAt: _oneStationWork?.createdAt,
+            preferLocalSource:
+                _preferLocalSource || !_oneStationSourceAvailable,
+            oneStationAvailable: _oneStationSourceAvailable,
+            refreshing: _refreshingWork,
+            onRefresh: _refreshActiveWork,
+          ),
+
           OtherLanguageEditionsSection(
             editions: work.otherLanguageEditions,
             forceVisible: localMarked,
@@ -703,12 +837,13 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     );
 
     return WorkDetailResponsiveLayout(
-      onRefresh: _refreshWorkDetail,
+      onRefresh: _refreshActiveWork,
       coverBuilder: (context, isLandscape) {
         return WorkCoverFrame(
           heroTag: effectiveHeroTag,
           isLandscape: isLandscape,
           showSubtitleBadge: showSubtitleBadge,
+          subtitleIsLocal: hasLocalSubtitle,
           showLocalBadge: localMarked,
           showAgeRating: displaySettings.showAgeRating,
           age: work.age,

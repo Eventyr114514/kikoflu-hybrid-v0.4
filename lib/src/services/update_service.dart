@@ -34,7 +34,7 @@ class UpdateService {
   static const String _originalRelease =
       'https://github.com/pa-jesusf/KikoFlu/releases/latest';
 
-  /// 本作仓库。
+  /// 本作仓库。仓库名沿用 V0.4 以保持旧链接可用，Release 内容到 V0.5。
   static const String _myRepoApi =
       'https://api.github.com/repos/Eventyr114514/kikoflu-hybrid-v0.4/releases/latest';
   static const String _myRepoRelease =
@@ -89,14 +89,18 @@ class UpdateService {
           final prefs = await SharedPreferences.getInstance();
           await prefs.setString(_keyLastCheckedVersion, info.latestVersion);
           await prefs.setInt(
-              _keyLastCheckTime, DateTime.now().millisecondsSinceEpoch);
+            _keyLastCheckTime,
+            DateTime.now().millisecondsSinceEpoch,
+          );
           return info;
         }
       }
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(
-          _keyLastCheckTime, DateTime.now().millisecondsSinceEpoch);
+        _keyLastCheckTime,
+        DateTime.now().millisecondsSinceEpoch,
+      );
     } catch (_) {
       // 静默失败：检查更新不影响主流程
     }
@@ -149,8 +153,9 @@ class UpdateService {
   int _compareVersions(String v1, String v2) {
     final parts1 = v1.split('.').map((e) => int.tryParse(e) ?? 0).toList();
     final parts2 = v2.split('.').map((e) => int.tryParse(e) ?? 0).toList();
-    final maxLength =
-        parts1.length > parts2.length ? parts1.length : parts2.length;
+    final maxLength = parts1.length > parts2.length
+        ? parts1.length
+        : parts2.length;
     for (var i = 0; i < maxLength; i++) {
       final p1 = i < parts1.length ? parts1[i] : 0;
       final p2 = i < parts2.length ? parts2[i] : 0;

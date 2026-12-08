@@ -5,7 +5,9 @@ import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
 
+import '../models/library_scan.dart';
 import '../services/log_service.dart';
+import '../services/proxy_config.dart';
 import '../services/storage_service.dart';
 import 'app_paths.dart';
 import 'diag_log.dart';
@@ -413,6 +415,92 @@ class LocalSourceService {
     }
   }
 
+  /// 本地已入库作品 id 集合（一次性拉全量，离线歌单只展示这些作品）。
+  /// 返回 null 表示本地服务不可用，调用方应保持原有数据而不是误删。
+  Set<int>? _localWorkIdCache;
+  DateTime? _localWorkIdCacheAt;
+
+  Future<Set<int>?> localWorkIds({bool refresh = false}) async {
+    if (!refresh &&
+        _localWorkIdCache != null &&
+        _localWorkIdCacheAt != null &&
+        DateTime.now().difference(_localWorkIdCacheAt!) <
+            const Duration(minutes: 10)) {
+      return _localWorkIdCache;
+    }
+    final base = await resolveHost();
+    if (base == null) return null;
+    final token = await ensureToken();
+    if (token == null) return null;
+    try {
+      final r = await _client.get<String>(
+        '$base/api/works/ids',
+        options: Options(
+          headers: _authHeader(token),
+          responseType: ResponseType.plain,
+        ),
+      );
+      if (r.statusCode != 200) {
+        DiagLog.add('[local] work-ids HTTP ${r.statusCode}');
+        return null;
+      }
+      final data = jsonDecode(r.data ?? '{}');
+      final raw = data is Map ? data['ids'] : null;
+      if (raw is! List) return null;
+      final ids = raw
+          .whereType<num>()
+          .map((value) => value.toInt())
+          .toSet();
+      _localWorkIdCache = ids;
+      _localWorkIdCacheAt = DateTime.now();
+      DiagLog.add('[local] work-ids -> ${ids.length} 条');
+      return ids;
+    } catch (e) {
+      _log.captureOutput('[LocalSource] localWorkIds 失败: $e');
+      return null;
+    }
+  }
+
+  void invalidateLocalWorkIds() {
+    _localWorkIdCache = null;
+    _localWorkIdCacheAt = null;
+  }
+
+  /// 本地 Kikoeru 关键字搜索。仅本地模式/one 站不可达时使用。
+  Future<Map<String, dynamic>?> searchWorks({
+    required String keyword,
+    int page = 1,
+    String order = 'release',
+    String sort = 'desc',
+  }) async {
+    final base = await resolveHost();
+    if (base == null) return null;
+    final token = await ensureToken();
+    if (token == null) return null;
+    try {
+      final r = await _client.get<String>(
+        '$base/api/search',
+        queryParameters: {
+          'keyword': keyword,
+          'page': page,
+          'order': order,
+          'sort': sort,
+          'nsfw': 1,
+        },
+        options: Options(
+          headers: _authHeader(token),
+          responseType: ResponseType.plain,
+        ),
+      );
+      if (r.statusCode != 200) return null;
+      final data = jsonDecode(r.data ?? '{}');
+      return data is Map<String, dynamic> ? data : null;
+    } catch (e) {
+      DiagLog.add('[local] search 异常: $e');
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>?> getWork(int workId) async {
     final base = await resolveHost();
     if (base == null) return null;
@@ -459,6 +547,180 @@ class LocalSourceService {
 
   /// 当前有效的登录 token（未登录时为 null）
   String? get token => _token;
+
+  /// 单部作品刷新：先让服务端重新定位目录（原目录被移走时全库搜索），
+  /// 再重扫该作品的文件清单；音频时长由服务端队列补扫，这里轮询进度。
+  Future<LocalWorkRefreshResult> refreshWork(
+    int workId, {
+    void Function(LocalWorkRefreshProgress progress)? onProgress,
+  }) async {
+    final code = _workCode(workId);
+    LocalWorkRefreshResult fail(String message) => LocalWorkRefreshResult(
+          success: false,
+          workId: workId,
+          code: code,
+          message: message,
+          error: message,
+        );
+
+    onProgress?.call(LocalWorkRefreshProgress(
+      phase: '定位文件夹',
+      message: '正在查找 $code 的本地音声文件夹…',
+    ));
+
+    final base = await resolveHost();
+    if (base == null) return fail('本地 Kikoeru 服务不可达');
+    final token = await ensureToken();
+    if (token == null) return fail('本地 Kikoeru 登录失败，请检查账号配置');
+
+    final startedAt = DateTime.now().millisecondsSinceEpoch;
+    Map<String, dynamic> data;
+    try {
+      final response = await _client.post<String>(
+        '$base/api/work/scan/$workId',
+        options: Options(
+          headers: _authHeader(token),
+          responseType: ResponseType.plain,
+          receiveTimeout: const Duration(minutes: 5),
+        ),
+      );
+      final body = jsonDecode(response.data ?? '{}');
+      if (response.statusCode != 200) {
+        final message = body is Map && body['error'] is String
+            ? body['error'] as String
+            : '刷新失败（HTTP ${response.statusCode}）';
+        DiagLog.add('[refresh-work] $code HTTP ${response.statusCode}: $message');
+        return fail(message);
+      }
+      if (body is! Map<String, dynamic>) {
+        return fail('刷新失败：服务端返回格式异常');
+      }
+      data = body;
+    } catch (e) {
+      DiagLog.add('[refresh-work] $code 请求失败: $e');
+      return fail('刷新失败：$e');
+    }
+
+    final moved = data['moved'] == true;
+    final previousTrackCount = _readInt(data['previousTrackCount']);
+    final trackCount = _readInt(data['trackCount']);
+    final workScanQueued = data['workScanQueued'] == true;
+    final duplicates = _readInt(data['duplicates']);
+    final oldRootFolder = data['oldRootFolder'] as String? ?? '';
+    final oldDir = data['oldDir'] as String? ?? '';
+    final newRootFolder = data['newRootFolder'] as String? ?? '';
+    final newDir = data['newDir'] as String? ?? '';
+
+    onProgress?.call(LocalWorkRefreshProgress(
+      phase: '更新入库记录',
+      message: moved
+          ? '已重新定位到 $newRootFolder/$newDir，正在同步文件清单…'
+          : '目录仍存在，文件清单已同步，正在检查音频…',
+      processed: 0,
+      total: workScanQueued ? null : 1,
+    ));
+
+    var durationCompleted = !workScanQueued;
+    if (workScanQueued) {
+      durationCompleted = await _waitForWorkScanProgress(
+        workId,
+        code,
+        startedAt,
+        onProgress,
+      );
+    }
+
+    final result = LocalWorkRefreshResult(
+      success: true,
+      workId: workId,
+      code: code,
+      moved: moved,
+      duplicates: duplicates,
+      oldRootFolder: oldRootFolder,
+      oldDir: oldDir,
+      newRootFolder: newRootFolder,
+      newDir: newDir,
+      previousTrackCount: previousTrackCount,
+      trackCount: trackCount,
+      workScanQueued: workScanQueued,
+      durationCompleted: durationCompleted,
+      message: '刷新完成',
+    );
+    onProgress?.call(LocalWorkRefreshProgress(
+      phase: '完成',
+      message: result.summary,
+      processed: 1,
+      total: 1,
+    ));
+    return result;
+  }
+
+  /// 轮询服务端 work-queue，跟踪当前这一部的音频时长补扫。
+  Future<bool> _waitForWorkScanProgress(
+    int workId,
+    String code,
+    int startedAt,
+    void Function(LocalWorkRefreshProgress progress)? onProgress,
+  ) async {
+    final deadline = DateTime.now().add(const Duration(minutes: 3));
+    while (DateTime.now().isBefore(deadline)) {
+      final queue = await scanQueue();
+      if (queue != null) {
+        final current = queue['current'];
+        if (current is Map && _readInt(current['id']) == workId) {
+          final done = _readInt(current['filesDone']);
+          final total = _readInt(current['filesTotal']);
+          onProgress?.call(LocalWorkRefreshProgress(
+            phase: '补扫音频',
+            message: total > 0
+                ? '正在读取音频时长 $done/$total…'
+                : '正在扫描该作品的文件…',
+            processed: done,
+            total: total > 0 ? total : null,
+          ));
+        } else {
+          final pending = queue['pending'];
+          final isPending = pending is List &&
+              pending.any((item) => item is Map && _readInt(item['id']) == workId);
+          if (isPending) {
+            onProgress?.call(const LocalWorkRefreshProgress(
+              phase: '排队中',
+              message: '已加入音频补扫队列，前面还有其他作品…',
+            ));
+          }
+          final recent = queue['recent'];
+          final isRecent = recent is List &&
+              recent.any((item) =>
+                  item is Map &&
+                  _readInt(item['id']) == workId &&
+                  _readInt(item['finishedAt']) >= startedAt);
+          if (isRecent) {
+            onProgress?.call(LocalWorkRefreshProgress(
+              phase: '完成',
+              message: '$code 的音频时长补扫完成',
+              processed: 1,
+              total: 1,
+            ));
+            return true;
+          }
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+    DiagLog.add('[refresh-work] $code 音频补扫等待超时');
+    onProgress?.call(const LocalWorkRefreshProgress(
+      phase: '文件清单已完成',
+      message: '音频时长仍在后台补扫，可稍后播放时自动补齐。',
+    ));
+    return false;
+  }
+
+  int _readInt(dynamic value) => value is num ? value.toInt() : 0;
+
+  String _workCode(int workId) {
+    final digits = workId.toString();
+    return 'RJ${digits.length < 6 ? digits.padLeft(6, '0') : digits}';
+  }
 
   String coverUrl(int workId) {
     final base = _resolvedHost ?? host;
@@ -522,11 +784,150 @@ class LocalSourceService {
       if (post.statusCode != 200) return false;
 
       _log.captureOutput('[LocalSource] 已发送 PERFORM_SCAN sid=$sid');
-      return true;
+
+      // HTTP 200 只代表 Engine.IO 的 POST 被接收，不代表命名空间连接成功、
+      // 更不代表扫描子进程已经启动。必须等服务端 scanStatus 变成 running。
+      for (var i = 0; i < 10; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        final status = await scanStatus();
+        if (status == null) continue;
+        if (status['running'] == true) {
+          _log.captureOutput('[LocalSource] 扫描已确认启动');
+          return true;
+        }
+        final error = status['error'];
+        if (error is String && error.trim().isNotEmpty) {
+          _log.captureOutput('[LocalSource] 扫描启动失败: $error');
+          return false;
+        }
+      }
+      _log.captureOutput('[LocalSource] 扫描未确认启动（可能是管理后台鉴权失败）');
+      return false;
     } catch (e) {
       _log.captureOutput('[LocalSource] 触发扫描失败: $e');
       return false;
     }
+  }
+
+  /// 读取服务端全库扫描状态；未启动/接口不可用时返回 null。
+  Future<Map<String, dynamic>?> scanStatus() async {
+    final base = await resolveHost();
+    if (base == null) return null;
+    final token = await ensureAdminToken();
+    if (token == null) return null;
+    try {
+      final r = await _client.get<String>(
+        '$base/api/scan/library-status',
+        options: Options(
+          headers: _authHeader(token),
+          responseType: ResponseType.plain,
+        ),
+      );
+      if (r.statusCode != 200) return null;
+      final data = jsonDecode(r.data ?? '{}');
+      return data is Map<String, dynamic> ? data : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 启动一次全库扫描并轮询真实进度。
+  ///
+  /// 启动失败会返回 `started=false`；扫描过程中通过 [onProgress] 推送
+  /// 服务端状态；完成/失败/超时都会返回结果，不会再用固定 60 秒盲等。
+  Future<LibraryScanResult> scanLibrary({
+    void Function(LibraryScanProgress progress)? onProgress,
+    Duration timeout = const Duration(minutes: 10),
+  }) async {
+    // 扫描前把 FLU 当前的代理状态同步给 Kikoeru：
+    // 有代理 → scanner 从 DLsite 抓完整元数据；无代理 → 只写本地基础信息。
+    await syncProxyToServerConfig();
+    final before = await worksTotalCount();
+    final started = await triggerScan();
+    if (!started) {
+      return LibraryScanResult(
+        started: false,
+        finished: false,
+        added: 0,
+        totalBefore: before,
+        totalAfter: before,
+        message: '扫描未启动：管理后台鉴权失败或本地服务不可达',
+        error: '扫描未启动',
+      );
+    }
+
+    final startedAt = DateTime.now();
+    var missingStatusTicks = 0;
+    LibraryScanProgress? lastProgress;
+
+    while (DateTime.now().difference(startedAt) < timeout) {
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      final data = await scanStatus();
+      if (data == null) {
+        missingStatusTicks++;
+        if (missingStatusTicks >= 6) {
+          return LibraryScanResult(
+            started: true,
+            finished: false,
+            added: 0,
+            totalBefore: before,
+            totalAfter: before,
+            message: '扫描状态接口不可用，无法确认进度',
+            error: '扫描状态接口不可用',
+            progress: lastProgress,
+          );
+        }
+        continue;
+      }
+      missingStatusTicks = 0;
+      final progress = LibraryScanProgress.fromJson(data);
+      lastProgress = progress;
+      onProgress?.call(progress);
+
+      final error = progress.error;
+      if (error != null && error.trim().isNotEmpty) {
+        final after = await worksTotalCount();
+        return LibraryScanResult(
+          started: true,
+          finished: false,
+          added: progress.added,
+          totalBefore: before,
+          totalAfter: after,
+          message: error,
+          error: error,
+          progress: progress,
+        );
+      }
+
+      if (!progress.running && progress.finishedAt != null) {
+        invalidateLocalWorkIds();
+        final after = await worksTotalCount();
+        final added = progress.added > 0
+            ? progress.added
+            : (after > before ? after - before : 0);
+        return LibraryScanResult(
+          started: true,
+          finished: true,
+          added: added,
+          totalBefore: before,
+          totalAfter: after,
+          message: progress.message ?? '扫描完成',
+          progress: progress,
+        );
+      }
+    }
+
+    final after = await worksTotalCount();
+    return LibraryScanResult(
+      started: true,
+      finished: false,
+      added: lastProgress?.added ?? 0,
+      totalBefore: before,
+      totalAfter: after,
+      message: '扫描超时，已停止等待；可稍后刷新查看',
+      error: '扫描超时',
+      progress: lastProgress,
+    );
   }
 
   // -------------------------------------------------- 服务端扫描根目录
@@ -543,6 +944,53 @@ class LocalSourceService {
       if (file.existsSync()) return file;
     }
     return null;
+  }
+
+  /// 把 FLU 当前的代理状态写入 Kikoeru 的 config.json。
+  /// 有代理时 scanner 才会走 DLsite 抓元数据；无代理时 scanner 只写本地基础信息。
+  /// 配置变化且服务正在运行时重启服务使其生效。
+  Future<bool> syncProxyToServerConfig({bool restartIfChanged = true}) async {
+    await ProxyConfig.refreshSystemProxy();
+    final file = serverConfigFile();
+    if (file == null) {
+      DiagLog.add('[config] 找不到 Kikoeru config.json，无法同步代理配置');
+      return false;
+    }
+    try {
+      final raw = jsonDecode(file.readAsStringSync());
+      if (raw is! Map<String, dynamic>) return false;
+
+      var host = '';
+      var port = 0;
+      final url = ProxyConfig.httpProxyUrl;
+      if (url != null && url.isNotEmpty) {
+        final uri = Uri.tryParse(url);
+        if (uri != null && uri.host.isNotEmpty) {
+          host = uri.host;
+          port = uri.hasPort ? uri.port : 80;
+        }
+      }
+
+      final oldHost = (raw['httpProxyHost'] as String? ?? '').trim();
+      final oldPort = raw['httpProxyPort'] is num
+          ? (raw['httpProxyPort'] as num).toInt()
+          : 0;
+      if (oldHost == host && oldPort == port) return true;
+
+      raw['httpProxyHost'] = host;
+      raw['httpProxyPort'] = port;
+      const JsonEncoder encoder = JsonEncoder.withIndent('  ');
+      file.writeAsStringSync(encoder.convert(raw));
+      DiagLog.add('[config] 代理已同步: host=$host port=$port');
+
+      if (restartIfChanged && await resolveHost() != null) {
+        await restartServer();
+      }
+      return true;
+    } catch (e) {
+      DiagLog.add('[config] 同步代理配置失败: $e');
+      return false;
+    }
   }
 
   /// 服务端当前配置的扫描根目录（rootFolders 里的 path）。
@@ -656,18 +1104,23 @@ class LocalSourceService {
   }
 
   /// 启动时扫一次库：只扫一次，不做常驻监听（用户明确要求）。  ///
-  /// 做法：先记下当前作品总数 → 触发服务端扫描 → 每 2 秒看总数有没有涨，
-  /// 涨了就把「本次新增 X 部」交给界面弹提示；最多等 60 秒。
+  /// 启动扫描并等待真实状态；不再用固定 60 秒盲等。
   /// 同一次进程内只跑一次，重进页面不会重复扫。
   static bool _startupScanStarted = false;
 
-  Future<int> scanOnceForNewWorks({bool force = false}) async {
-    if (_startupScanStarted && !force) return 0;
+  /// 本次进程是否已经跑过启动扫描（页面重建时避免重复弹进度）。
+  static bool get startupScanStarted => _startupScanStarted;
+
+  Future<LibraryScanResult?> scanOnceForNewWorks({
+    bool force = false,
+    void Function(LibraryScanProgress progress)? onProgress,
+  }) async {
+    if (_startupScanStarted && !force) return null;
     _startupScanStarted = true;
     final before = await worksTotalCount();
     if (before <= 0) {
       DiagLog.add('[scan] 拿不到库总数，跳过启动扫描');
-      return 0;
+      return null;
     }
 
     final roots = readScanRoots();
@@ -686,41 +1139,18 @@ class LocalSourceService {
         DiagLog.add('[scan] 本地封面扫描失败: $e');
       }
     }
-    if (!await triggerScan()) {
-      DiagLog.add('[scan] 触发扫描失败，跳过');
-      return 0;
+
+    final result = await scanLibrary(onProgress: onProgress);
+    if (!result.success) {
+      DiagLog.add('[scan] 扫描失败: ${result.error ?? result.message}');
+      return result;
     }
-    DiagLog.add('[scan] 已触发启动扫描，当前 $before 部');
-    // 先给服务端 3 秒进队列，再边看总数边看队列：队列空了就收工，
-    // 不为了「等一个不会出现的新增」空转满一分钟。
-    var idleTicks = 0;
-    var added = 0;
-    final startedAt = DateTime.now();
-    for (var i = 0; i < 40; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 1500));
-      final now = await worksTotalCount();
-      if (now > before) {
-        added = now - before;
-        DiagLog.add('[scan] 新增 $added 部，总计 $now');
-      }
-      final queue = await scanQueue();
-      final busy = queue?['busy'] as bool? ?? true;
-      final queueLength = queue?['queueLength'] as int? ?? 1;
-      final settled = DateTime.now().difference(startedAt).inSeconds >= 8;
-      if (settled && !busy && queueLength == 0) {
-        idleTicks++;
-        if (idleTicks >= 2) break;
-      } else {
-        idleTicks = 0;
-      }
-    }
-    final after = await worksTotalCount();
-    if (after > before) added = after - before;
-    if (added > 0) {
-      DiagLog.add('[scan] 新增 $added 部，总计 $after');
-    } else {
-      DiagLog.add('[scan] 扫描结束，无新增');
-    }
+
+    final added = result.added;
+    final after = result.totalAfter;
+    DiagLog.add(
+      '[scan] ${result.message}，新增 $added 部，总计 $after',
+    );
 
     // 关键：本地封面优先。服务端扫描时若已经抓了 DL 封面，这里按
     // 「本次新增的番号」用本地合格图覆盖它；本地没有合格图才保留 DL。
@@ -745,7 +1175,7 @@ class LocalSourceService {
         DiagLog.add('[scan] 新增作品本地封面失败: $e');
       }
     }
-    return added;
+    return result;
   }
 
   Future<int> worksTotalCount() async {
@@ -799,15 +1229,20 @@ class LocalSourceService {
   /// 供设置页显示「快照文件在哪儿」。
   String get snapshotDirPath => _snapshotDir();
 
-  Future<void> writeSnapshot(String name, Object? data) async {
+  /// 歌单作品快照的统一命名，离线详情和全量同步共用。
+  static String playlistWorksSnapshotName(String id) => 'playlist_works_$id';
+
+  Future<bool> writeSnapshot(String name, Object? data) async {
     try {
       final f = File(_snapshotPath(name));
       await f.writeAsString(jsonEncode({
         'savedAt': DateTime.now().toIso8601String(),
         'data': data,
       }));
+      return true;
     } catch (e) {
       _log.captureOutput('[LocalSource] 写快照失败 $name: $e');
+      return false;
     }
   }
 

@@ -6743,6 +6743,144 @@ abstract class S {
   /// In en, this message translates to:
   /// **'List'**
   String get playlistDisplayFormatList;
+
+  /// No description provided for @localSubtitleBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Local subtitles'**
+  String get localSubtitleBadge;
+
+  /// No description provided for @onlineSubtitleBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Online subtitles'**
+  String get onlineSubtitleBadge;
+
+  /// No description provided for @localSourceBadge.
+  ///
+  /// In en, this message translates to:
+  /// **'Local source'**
+  String get localSourceBadge;
+
+  /// No description provided for @onlineCardFooterColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Online card footer'**
+  String get onlineCardFooterColor;
+
+  /// No description provided for @onlineCardFooterColorDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Used for works that are online-only with no local audio'**
+  String get onlineCardFooterColorDesc;
+
+  /// No description provided for @localCardFooterColor.
+  ///
+  /// In en, this message translates to:
+  /// **'Local card footer'**
+  String get localCardFooterColor;
+
+  /// No description provided for @localCardFooterColorDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Used for works with local audio playback'**
+  String get localCardFooterColorDesc;
+
+  /// No description provided for @cardFooterColorPink.
+  ///
+  /// In en, this message translates to:
+  /// **'Pink'**
+  String get cardFooterColorPink;
+
+  /// No description provided for @cardFooterColorLightBlue.
+  ///
+  /// In en, this message translates to:
+  /// **'Light blue'**
+  String get cardFooterColorLightBlue;
+
+  /// No description provided for @cardFooterColorLightGreen.
+  ///
+  /// In en, this message translates to:
+  /// **'Light green'**
+  String get cardFooterColorLightGreen;
+
+  /// No description provided for @cardFooterColorLightYellow.
+  ///
+  /// In en, this message translates to:
+  /// **'Light yellow'**
+  String get cardFooterColorLightYellow;
+
+  /// No description provided for @cardFooterColorLightPurple.
+  ///
+  /// In en, this message translates to:
+  /// **'Light purple'**
+  String get cardFooterColorLightPurple;
+
+  /// No description provided for @cardFooterColorBlack.
+  ///
+  /// In en, this message translates to:
+  /// **'Black'**
+  String get cardFooterColorBlack;
+
+  /// No description provided for @cardFooterColorWhite.
+  ///
+  /// In en, this message translates to:
+  /// **'White'**
+  String get cardFooterColorWhite;
+
+  /// No description provided for @cardFooterPresetNeutral.
+  ///
+  /// In en, this message translates to:
+  /// **'Neutral'**
+  String get cardFooterPresetNeutral;
+
+  /// No description provided for @cardFooterPresetPrimary.
+  ///
+  /// In en, this message translates to:
+  /// **'Primary'**
+  String get cardFooterPresetPrimary;
+
+  /// No description provided for @cardFooterPresetSecondary.
+  ///
+  /// In en, this message translates to:
+  /// **'Secondary'**
+  String get cardFooterPresetSecondary;
+
+  /// No description provided for @cardFooterPresetTertiary.
+  ///
+  /// In en, this message translates to:
+  /// **'Tertiary'**
+  String get cardFooterPresetTertiary;
+
+  /// No description provided for @cardFooterColorAutoHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Presets follow the current theme: dark themes use dark footers, light themes use light footers'**
+  String get cardFooterColorAutoHint;
+
+  /// No description provided for @cardFooterColorCustom.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom'**
+  String get cardFooterColorCustom;
+
+  /// No description provided for @cardFooterColorCustomTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom card footer color'**
+  String get cardFooterColorCustomTitle;
+
+  /// No description provided for @cardFooterColorHexHint.
+  ///
+  /// In en, this message translates to:
+  /// **'#RRGGBB'**
+  String get cardFooterColorHexHint;
+
+  /// No description provided for @cardFooterColorInvalidHex.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a color in #RRGGBB format'**
+  String get cardFooterColorInvalidHex;
 }
 
 class _SDelegate extends LocalizationsDelegate<S> {

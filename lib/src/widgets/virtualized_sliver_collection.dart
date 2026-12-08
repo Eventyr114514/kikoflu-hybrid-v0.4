@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../utils/page_size_options.dart';
 import '../utils/scroll_optimization.dart';
 import '../utils/ui_tokens.dart';
 import 'liquid_glass_layout.dart';
@@ -32,6 +33,8 @@ class VirtualizedPagination {
     this.extraBuilder,
     this.showWhenEmpty = false,
     this.endMessage,
+    this.pageSizeOptions = kPageSizeOptions,
+    this.onPageSizeChanged,
     this.padding = const EdgeInsets.fromLTRB(8, 8, 8, 24),
   });
 
@@ -50,6 +53,8 @@ class VirtualizedPagination {
   final WidgetBuilder? extraBuilder;
   final bool showWhenEmpty;
   final String? endMessage;
+  final List<int> pageSizeOptions;
+  final ValueChanged<int>? onPageSizeChanged;
   final EdgeInsetsGeometry padding;
 
   VirtualizedPagination copyWith({EdgeInsetsGeometry? padding}) {
@@ -69,6 +74,8 @@ class VirtualizedPagination {
       extraBuilder: extraBuilder,
       showWhenEmpty: showWhenEmpty,
       endMessage: endMessage,
+      pageSizeOptions: pageSizeOptions,
+      onPageSizeChanged: onPageSizeChanged,
       padding: padding ?? this.padding,
     );
   }
@@ -113,17 +120,11 @@ class VirtualizedCollectionController {
   }
 }
 
-typedef VirtualizedItemBuilder<T> = Widget Function(
-  BuildContext context,
-  T item,
-  int index,
-);
+typedef VirtualizedItemBuilder<T> =
+    Widget Function(BuildContext context, T item, int index);
 
-typedef VirtualizedErrorBuilder = Widget Function(
-  BuildContext context,
-  Object error,
-  VoidCallback retry,
-);
+typedef VirtualizedErrorBuilder =
+    Widget Function(BuildContext context, Object error, VoidCallback retry);
 
 class VirtualizedSliverCollection<T> extends StatefulWidget {
   const VirtualizedSliverCollection({
@@ -168,19 +169,19 @@ class VirtualizedSliverCollection<T> extends StatefulWidget {
     this.addRepaintBoundaries = true,
     this.fillEmptyViewport = true,
     this.collectionTrailingBuilder,
-  })  : assert(
-          layout != VirtualizedCollectionLayout.grid || gridDelegate != null,
-          'gridDelegate is required for grid layout',
-        ),
-        assert(
-          layout != VirtualizedCollectionLayout.masonry ||
-              (masonryCrossAxisCount != null && masonryCrossAxisCount > 0),
-          'masonryCrossAxisCount is required for masonry layout',
-        ),
-        assert(
-          pagination == null || onLoadMore == null,
-          'Explicit pagination and infinite loading are mutually exclusive',
-        );
+  }) : assert(
+         layout != VirtualizedCollectionLayout.grid || gridDelegate != null,
+         'gridDelegate is required for grid layout',
+       ),
+       assert(
+         layout != VirtualizedCollectionLayout.masonry ||
+             (masonryCrossAxisCount != null && masonryCrossAxisCount > 0),
+         'masonryCrossAxisCount is required for masonry layout',
+       ),
+       assert(
+         pagination == null || onLoadMore == null,
+         'Explicit pagination and infinite loading are mutually exclusive',
+       );
 
   final List<T> items;
   final Object Function(T item) itemId;
@@ -261,7 +262,9 @@ class _VirtualizedSliverCollectionState<T>
       _setController(widget.controller);
     }
     if (!identical(
-        oldWidget.collectionController, widget.collectionController)) {
+      oldWidget.collectionController,
+      widget.collectionController,
+    )) {
       oldWidget.collectionController?._detach(_controller);
     }
     widget.collectionController?._attach(_controller);
@@ -374,11 +377,13 @@ class _VirtualizedSliverCollectionState<T>
     for (final index in visibleIndices) {
       if (index < 0 || index >= widget.items.length) continue;
       final item = widget.items[index];
-      visible.add(VirtualizedVisibleItem(
-        index: index,
-        id: widget.itemId(item),
-        item: item,
-      ));
+      visible.add(
+        VirtualizedVisibleItem(
+          index: index,
+          id: widget.itemId(item),
+          item: item,
+        ),
+      );
     }
 
     final visibleIds = visible.map((entry) => entry.id).toList(growable: false);
@@ -401,7 +406,9 @@ class _VirtualizedSliverCollectionState<T>
     if (widget.onPrefetch == null || _mountedItems.isEmpty) return;
 
     var tailIndex = _mountedTailIndex;
-    if (tailIndex == null || tailIndex < 0 || tailIndex >= widget.items.length) {
+    if (tailIndex == null ||
+        tailIndex < 0 ||
+        tailIndex >= widget.items.length) {
       tailIndex = _findMountedTailIndex();
       _mountedTailIndex = tailIndex;
     }
@@ -417,8 +424,10 @@ class _VirtualizedSliverCollectionState<T>
   }
 
   void _dispatchPrefetch(int start) {
-    final end =
-        (start + widget.prefetchItemCount).clamp(0, widget.items.length);
+    final end = (start + widget.prefetchItemCount).clamp(
+      0,
+      widget.items.length,
+    );
     final pending = <T>[];
     for (var index = start; index < end; index++) {
       final item = widget.items[index];
@@ -480,8 +489,9 @@ class _VirtualizedSliverCollectionState<T>
       return;
     }
 
-    final lastId =
-        widget.items.isEmpty ? null : widget.itemId(widget.items.last);
+    final lastId = widget.items.isEmpty
+        ? null
+        : widget.itemId(widget.items.last);
     final signature = Object.hash(widget.items.length, lastId);
     if (!force && _lastLoadSignature == signature) return;
     _lastLoadSignature = signature;
@@ -517,17 +527,18 @@ class _VirtualizedSliverCollectionState<T>
           child: child,
         );
       },
-      childCount: widget.items.length +
+      childCount:
+          widget.items.length +
           (widget.collectionTrailingBuilder == null ? 0 : 1),
       // flutter_staggered_grid_view 0.7.0 does not correctly re-layout
       // masonry children reparented through findChildIndexCallback.
       findChildIndexCallback:
           widget.layout == VirtualizedCollectionLayout.masonry
-              ? null
-              : (key) {
-                  if (key is! _VirtualizedItemKey) return null;
-                  return indexById[key.value];
-                },
+          ? null
+          : (key) {
+              if (key is! _VirtualizedItemKey) return null;
+              return indexById[key.value];
+            },
       addAutomaticKeepAlives: widget.addAutomaticKeepAlives,
       addRepaintBoundaries: widget.addRepaintBoundaries,
     );
@@ -595,10 +606,25 @@ class _VirtualizedSliverCollectionState<T>
               onGoToPage: pagination.onGoToPage == null
                   ? null
                   : (page) => _changePage(
-                        pagination,
-                        () => pagination.onGoToPage!(page),
-                      ),
+                      pagination,
+                      () => pagination.onGoToPage!(page),
+                    ),
               endMessage: pagination.endMessage,
+              pageSizeOptions: pagination.pageSizeOptions,
+              onPageSizeChanged: pagination.onPageSizeChanged == null
+                  ? null
+                  : (size) {
+                      pagination.onPageSizeChanged!(size);
+                      // 换每页数量后 Provider 会回到第一页；这里同步把视口带回顶部，
+                      // 避免用户还停在旧页的滚动位置。
+                      if (pagination.scrollToTop) {
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && _controller.hasClients) {
+                            _controller.jumpTo(0);
+                          }
+                        });
+                      }
+                    },
             ),
             if (pagination.extraBuilder != null) ...[
               const SizedBox(height: 8),
@@ -657,17 +683,17 @@ class _VirtualizedSliverCollectionState<T>
     final collection = switch (widget.layout) {
       VirtualizedCollectionLayout.list => SliverList(delegate: delegate),
       VirtualizedCollectionLayout.grid => SliverGrid(
-          delegate: delegate,
-          gridDelegate: widget.gridDelegate!,
-        ),
+        delegate: delegate,
+        gridDelegate: widget.gridDelegate!,
+      ),
       VirtualizedCollectionLayout.masonry => SliverMasonryGrid(
-          delegate: delegate,
-          gridDelegate: SliverSimpleGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: widget.masonryCrossAxisCount!,
-          ),
-          mainAxisSpacing: widget.masonryMainAxisSpacing,
-          crossAxisSpacing: widget.masonryCrossAxisSpacing,
+        delegate: delegate,
+        gridDelegate: SliverSimpleGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: widget.masonryCrossAxisCount!,
         ),
+        mainAxisSpacing: widget.masonryMainAxisSpacing,
+        crossAxisSpacing: widget.masonryCrossAxisSpacing,
+      ),
     };
 
     Widget scrollView = CustomScrollView(
@@ -719,8 +745,7 @@ class _VirtualizedSliverCollectionState<T>
       );
     }
 
-    if (widget.onPrefetch != null &&
-        widget.onVisibleItemsChanged == null) {
+    if (widget.onPrefetch != null && widget.onVisibleItemsChanged == null) {
       scrollView = NotificationListener<ScrollEndNotification>(
         onNotification: (_) {
           _scheduleInspection();

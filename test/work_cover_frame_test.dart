@@ -73,7 +73,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Subtitle'), findsOneWidget);
+    expect(find.text('Online subtitles'), findsOneWidget);
     expect(find.byKey(const ValueKey('work-cover-age-badge')), findsOneWidget);
 
     final ageBadge = tester.getRect(
@@ -88,6 +88,22 @@ void main() {
     await tester.tap(find.text('Cover Layer'));
 
     expect(tapCount, 1);
+  });
+
+  testWidgets('shows local subtitle badge when requested', (tester) async {
+    await tester.pumpWidget(
+      _testApp(
+        const WorkCoverFrame(
+          heroTag: 'cover-local-subtitle',
+          isLandscape: false,
+          showSubtitleBadge: true,
+          subtitleIsLocal: true,
+          layers: [Center(child: Text('Cover Layer'))],
+        ),
+      ),
+    );
+
+    expect(find.text('Local subtitles'), findsOneWidget);
   });
 
   testWidgets('shows local badge at the top-left when requested', (

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/playlists_provider.dart';
+import '../providers/works_provider.dart';
 import '../services/app_paths.dart';
 import '../services/download_path_service.dart';
 import '../services/local_cover_service.dart';
@@ -10,6 +11,7 @@ import '../services/local_source_service.dart';
 import '../utils/snackbar_util.dart';
 import '../widgets/inline_link.dart';
 import '../widgets/settings_section.dart';
+import '../widgets/task_progress_dialog.dart';
 import 'package:path/path.dart' as p;
 
 /// 本地音声库设置页。
@@ -177,24 +179,38 @@ class _LocalLibrarySettingsScreenState extends State<LocalLibrarySettingsScreen>
   Future<void> _triggerServerScan() async {
     if (_serverBusy) return;
     setState(() => _serverBusy = true);
+    final controller = showTaskProgress(context, title: '扫描入库');
     try {
       final service = LocalSourceService.instance;
       service.invalidate();
+      controller.update(phase: '检查本地服务', message: '正在确认 Kikoeru 服务…');
       final host = await service.resolveHost();
       if (host == null) {
         final started = await service.ensureRunning();
         if (!started) {
-          if (mounted) SnackBarUtil.showError(context, '本地服务未启动，且拉起失败');
+          controller.fail('本地服务未启动，且拉起失败');
           return;
         }
       }
-      final ok = await service.triggerScan();
-      if (!mounted) return;
-      if (ok) {
-        SnackBarUtil.showSuccess(context, '已提交扫描任务，稍后刷新列表即可看到新作品');
-      } else {
-        SnackBarUtil.showError(context, '扫描提交失败：请确认 admin 账号可用');
+
+      final result = await service.scanLibrary(
+        onProgress: controller.applyScan,
+      );
+      if (!result.success) {
+        controller.fail(
+          '${result.message}${result.error == null ? '' : '：${result.error}'}',
+        );
+        return;
       }
+
+      final container = ProviderScope.containerOf(context, listen: false);
+      await container.read(worksProvider.notifier).refresh(resetPage: true);
+      final summary = result.added > 0
+          ? '新增 ${result.added} 部，当前 ${result.totalAfter} 部'
+          : '无新增，当前 ${result.totalAfter} 部';
+      controller.finish(message: summary);
+    } catch (e) {
+      controller.fail('扫描失败：$e');
     } finally {
       if (mounted) setState(() => _serverBusy = false);
     }
@@ -211,17 +227,48 @@ class _LocalLibrarySettingsScreenState extends State<LocalLibrarySettingsScreen>
   Future<void> _syncSnapshot() async {
     if (_busy) return;
     setState(() => _busy = true);
+    final controller = showTaskProgress(context, title: '同步账号快照');
     try {
       final container = ProviderScope.containerOf(context, listen: false);
-      await container.read(playlistsProvider.notifier).refresh();
-      await Future<void>.delayed(const Duration(milliseconds: 800));
+      final result = await container
+          .read(playlistsProvider.notifier)
+          .syncFullSnapshot(
+        onProgress: (progress) {
+          if (progress.phase == 'playlists') {
+            controller.update(
+              phase: '读取歌单',
+              message: progress.message,
+              total: progress.total,
+              processed: progress.current,
+              current: '第 ${progress.current} 页',
+            );
+          } else if (progress.phase == 'works') {
+            controller.update(
+              phase: '同步歌单作品',
+              message: progress.message,
+              total: progress.total,
+              processed: progress.current,
+              current: progress.currentName,
+              added: progress.worksCount,
+            );
+          }
+        },
+      );
       await _loadSnapshotTime();
       if (!mounted) return;
-      if (_snapshotAt == null) {
-        SnackBarUtil.showError(context, '同步失败：one 站不可达，未能写入快照');
-      } else {
-        SnackBarUtil.showSuccess(context, '歌单/收藏快照已更新');
-      }
+      final suffix = result.failedPlaylists > 0
+          ? '，${result.failedPlaylists} 个歌单同步失败'
+          : '';
+      controller.finish(
+        message: '已同步 ${result.playlistCount} 个歌单 / '
+            '${result.workCount} 部作品$suffix',
+      );
+      SnackBarUtil.showSuccess(
+        context,
+        '快照已更新：${result.playlistCount} 个歌单，${result.workCount} 部作品',
+      );
+    } catch (e) {
+      controller.fail('同步失败：$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -287,15 +334,17 @@ class _LocalLibrarySettingsScreenState extends State<LocalLibrarySettingsScreen>
   Future<void> _rebuildIndex() async {
     if (_busy) return;
     setState(() => _busy = true);
+    final controller = showTaskProgress(context, title: '重建本地索引');
     try {
+      controller.update(phase: '建立索引', message: '正在读取本地音声目录…');
       LocalLibraryService.invalidateCache();
       final sw = Stopwatch()..start();
       final count = await LocalLibraryService.indexedWorkCount(forceRebuild: true);
-      if (!mounted) return;
-      SnackBarUtil.showInfo(
-        context,
-        '索引完成：$count 个番号作品，耗时 ${sw.elapsedMilliseconds}ms',
+      controller.finish(
+        message: '索引完成：$count 个番号作品，耗时 ${sw.elapsedMilliseconds}ms',
       );
+    } catch (e) {
+      controller.fail('重建索引失败：$e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -306,19 +355,20 @@ class _LocalLibrarySettingsScreenState extends State<LocalLibrarySettingsScreen>
   Future<void> _applyLocalCovers() async {
     if (_coverBusy) return;
     setState(() => _coverBusy = true);
+    final controller = showTaskProgress(context, title: '应用本地封面');
     try {
       final roots = LocalLibraryService.rootPaths;
       if (roots.isEmpty) {
-        if (mounted) SnackBarUtil.showInfo(context, '先在「当前目录」里加一个目录');
+        controller.fail('先在「当前目录」里加一个目录');
         return;
       }
+      controller.update(phase: '扫描封面', message: '正在用本地封面覆盖 DL 封面…');
       final result = await LocalCoverService.applyForRoots(roots, overwrite: true);
-      if (!mounted) return;
-      SnackBarUtil.showInfo(
-        context,
-        '本地封面：应用 ${result.applied} 部（本地优先，覆盖 DL），'
-        '未找到合格本地图 ${result.notFound} 部',
+      controller.finish(
+        message: '应用 ${result.applied} 部，未找到合格本地图 ${result.notFound} 部',
       );
+    } catch (e) {
+      controller.fail('应用本地封面失败：$e');
     } finally {
       if (mounted) setState(() => _coverBusy = false);
     }

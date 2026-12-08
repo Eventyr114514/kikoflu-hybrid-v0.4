@@ -3779,4 +3779,76 @@ class SEn extends S {
 
   @override
   String get playlistDisplayFormatList => 'List';
+
+  @override
+  String get localSubtitleBadge => 'Local subtitles';
+
+  @override
+  String get onlineSubtitleBadge => 'Online subtitles';
+
+  @override
+  String get localSourceBadge => 'Local source';
+
+  @override
+  String get onlineCardFooterColor => 'Online card footer';
+
+  @override
+  String get onlineCardFooterColorDesc =>
+      'Used for works that are online-only with no local audio';
+
+  @override
+  String get localCardFooterColor => 'Local card footer';
+
+  @override
+  String get localCardFooterColorDesc =>
+      'Used for works with local audio playback';
+
+  @override
+  String get cardFooterColorPink => 'Pink';
+
+  @override
+  String get cardFooterColorLightBlue => 'Light blue';
+
+  @override
+  String get cardFooterColorLightGreen => 'Light green';
+
+  @override
+  String get cardFooterColorLightYellow => 'Light yellow';
+
+  @override
+  String get cardFooterColorLightPurple => 'Light purple';
+
+  @override
+  String get cardFooterColorBlack => 'Black';
+
+  @override
+  String get cardFooterColorWhite => 'White';
+
+  @override
+  String get cardFooterPresetNeutral => 'Neutral';
+
+  @override
+  String get cardFooterPresetPrimary => 'Primary';
+
+  @override
+  String get cardFooterPresetSecondary => 'Secondary';
+
+  @override
+  String get cardFooterPresetTertiary => 'Tertiary';
+
+  @override
+  String get cardFooterColorAutoHint =>
+      'Presets follow the current theme: dark themes use dark footers, light themes use light footers';
+
+  @override
+  String get cardFooterColorCustom => 'Custom';
+
+  @override
+  String get cardFooterColorCustomTitle => 'Custom card footer color';
+
+  @override
+  String get cardFooterColorHexHint => '#RRGGBB';
+
+  @override
+  String get cardFooterColorInvalidHex => 'Enter a color in #RRGGBB format';
 }

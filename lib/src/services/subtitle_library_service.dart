@@ -8,6 +8,8 @@ import 'package:path/path.dart' as p;
 import 'android_subtitle_directory_picker.dart';
 import 'download_path_service.dart';
 import 'log_service.dart';
+import 'storage_service.dart';
+import 'app_paths.dart';
 import 'subtitle_database.dart';
 import 'subtitle_library_rules.dart';
 import 'subtitle_matching.dart';
@@ -18,6 +20,9 @@ class SubtitleLibraryService {
   static final _log = LogService.instance;
   static const String _libraryFolderName = 'subtitle_library';
   static const String _cacheFileName = 'library_cache.json';
+  static const String _customLibraryPathKey = 'custom_subtitle_library_path';
+  static const String _sourceDirectoryKey = 'subtitle_source_directory';
+  static const String _sourceIndexFileName = 'subtitle_source_index.json';
   static const List<String> _supportedSubtitleExtensions = [
     'vtt',
     'srt',
@@ -46,6 +51,14 @@ class SubtitleLibraryService {
   static bool _dbInitialized = false;
   static Future<void>? _dbInitFuture;
 
+  // 压缩包源目录索引（只索引文件名/路径，按需解压命中的作品）
+  static final Map<int, List<String>> _sourceIndex = {};
+  static String? _sourceIndexRoot;
+  static DateTime? _sourceIndexedAt;
+  static String? _loadedSourceRoot;
+  static Future<void>? _sourceScanFuture;
+  static const Duration _sourceRescanInterval = Duration(minutes: 2);
+
   static final _cacheUpdateController = StreamController<void>.broadcast();
   static Stream<void> get onCacheUpdated => _cacheUpdateController.stream;
 
@@ -71,7 +84,9 @@ class SubtitleLibraryService {
   /// 检查匹配结果
   /// 返回 (是否匹配, 相似度分数)
   static (bool, double) checkMatch(
-      String subtitleFileName, String audioFileName) {
+    String subtitleFileName,
+    String audioFileName,
+  ) {
     return SubtitleMatcher.check(subtitleFileName, audioFileName).toRecord();
   }
 
@@ -79,7 +94,9 @@ class SubtitleLibraryService {
   /// [subtitleFileName] 字幕文件名（包含扩展名）
   /// [audioFileName] 音频文件名（包含扩展名）
   static bool isSubtitleForAudio(
-      String subtitleFileName, String audioFileName) {
+    String subtitleFileName,
+    String audioFileName,
+  ) {
     return SubtitleMatcher.isSubtitleForAudio(subtitleFileName, audioFileName);
   }
 
@@ -92,8 +109,9 @@ class SubtitleLibraryService {
   static Future<List<String>> getParsedSubtitleFolders() async {
     try {
       await _ensureDatabase();
-      return await SubtitleDatabase.instance
-          .getParsedFolderNames(parsedFolderName);
+      return await SubtitleDatabase.instance.getParsedFolderNames(
+        parsedFolderName,
+      );
     } catch (e) {
       _log.captureOutput('[SubtitleLibrary] 获取已解析文件夹列表失败: $e');
       return [];
@@ -140,8 +158,9 @@ class SubtitleLibraryService {
     // 先执行旧格式文件夹迁移（纯文件系统操作）
     await _migrateOldFormatFolders(libraryDir);
 
-    final version =
-        await SubtitleDatabase.instance.getMeta('migration_version');
+    final version = await SubtitleDatabase.instance.getMeta(
+      'migration_version',
+    );
 
     if (version == null) {
       // 首次运行：尝试从 JSON 缓存快速迁移
@@ -157,7 +176,8 @@ class SubtitleLibraryService {
             _flattenTreeToRecords(tree, libraryDir.path, records);
             await SubtitleDatabase.instance.insertFiles(records);
             _log.captureOutput(
-                '[SubtitleLibrary] JSON 迁移完成: ${records.length} 条记录');
+              '[SubtitleLibrary] JSON 迁移完成: ${records.length} 条记录',
+            );
           } else {
             // JSON 为空，扫描文件系统
             await _rebuildDatabase(libraryDir);
@@ -211,20 +231,23 @@ class SubtitleLibraryService {
           if (FileIconUtils.isLyricFile(fileName)) {
             try {
               final stat = await entity.stat();
-              final relativePath =
-                  _toRelativePath(entity.path.substring(rootPath.length + 1));
+              final relativePath = _toRelativePath(
+                entity.path.substring(rootPath.length + 1),
+              );
               final category = _extractCategory(relativePath);
               final workId = _extractWorkId(relativePath);
 
-              records.add(SubtitleFileRecord(
-                fileName: fileName,
-                relativePath: relativePath,
-                category: category,
-                workId: workId,
-                fileSize: stat.size,
-                modifiedAt: stat.modified.toIso8601String(),
-                normalizedName: _computeNormalizedName(fileName),
-              ));
+              records.add(
+                SubtitleFileRecord(
+                  fileName: fileName,
+                  relativePath: relativePath,
+                  category: category,
+                  workId: workId,
+                  fileSize: stat.size,
+                  modifiedAt: stat.modified.toIso8601String(),
+                  normalizedName: _computeNormalizedName(fileName),
+                ),
+              );
             } catch (e) {
               // 跳过无法读取的文件
             }
@@ -236,7 +259,8 @@ class SubtitleLibraryService {
           e.toString().contains('PathNotFoundException') ||
           e.toString().contains('系统找不到指定的路径')) {
         _log.captureOutput(
-            '[SubtitleLibrary] 路径过长导致访问失败，跳过: ${dir.path.split(Platform.pathSeparator).last}');
+          '[SubtitleLibrary] 路径过长导致访问失败，跳过: ${dir.path.split(Platform.pathSeparator).last}',
+        );
       } else {
         _log.captureOutput('[SubtitleLibrary] 扫描目录失败: ${dir.path}, 错误: $e');
       }
@@ -255,8 +279,9 @@ class SubtitleLibraryService {
 
     // 删除该目录下的旧记录
     if (relativePrefix.isNotEmpty) {
-      await SubtitleDatabase.instance
-          .deleteByRelativePathPrefix(relativePrefix);
+      await SubtitleDatabase.instance.deleteByRelativePathPrefix(
+        relativePrefix,
+      );
     }
 
     // 如果目录仍存在，重新扫描并插入
@@ -288,20 +313,23 @@ class SubtitleLibraryService {
       } else if (type == 'text') {
         final filePath = map['path'] as String;
         final fileName = map['title'] as String;
-        final relativePath =
-            _toRelativePath(filePath.substring(rootPath.length + 1));
+        final relativePath = _toRelativePath(
+          filePath.substring(rootPath.length + 1),
+        );
         final category = _extractCategory(relativePath);
         final workId = _extractWorkId(relativePath);
 
-        records.add(SubtitleFileRecord(
-          fileName: fileName,
-          relativePath: relativePath,
-          category: category,
-          workId: workId,
-          fileSize: (map['size'] as int?) ?? 0,
-          modifiedAt: map['modified'] as String?,
-          normalizedName: _computeNormalizedName(fileName),
-        ));
+        records.add(
+          SubtitleFileRecord(
+            fileName: fileName,
+            relativePath: relativePath,
+            category: category,
+            workId: workId,
+            fileSize: (map['size'] as int?) ?? 0,
+            modifiedAt: map['modified'] as String?,
+            normalizedName: _computeNormalizedName(fileName),
+          ),
+        );
       }
     }
   }
@@ -317,11 +345,23 @@ class SubtitleLibraryService {
 
   /// 从相对路径提取 workId
   static int? _extractWorkId(String relativePath) {
+    // 标准路径: "已解析/RJ01014559/track.lrc"；
+    // 也兼容旧版根目录 "RJ01014559/track.lrc" 和 "已保存/RJ01014559.lrc"。
     final parts = relativePath.split('/');
-    if (parts.length < 2) return null;
-    final match = _workIdRegex.firstMatch(parts[1]);
-    if (match != null) {
-      return int.tryParse(match.group(1)!);
+    if (parts.isEmpty) return null;
+    final candidates = <String>[
+      if (parts.length > 1) parts[1],
+      if (parts.isNotEmpty) parts[0],
+    ];
+    for (final candidate in candidates) {
+      final match = _workIdRegex.firstMatch(candidate);
+      if (match != null) {
+        return int.tryParse(match.group(1)!);
+      }
+      final bare = candidate.split('.').first;
+      if (RegExp(r'^0*\d{5,8}$').hasMatch(bare)) {
+        return int.tryParse(bare);
+      }
     }
     return null;
   }
@@ -377,8 +417,9 @@ class SubtitleLibraryService {
             '_children': <String, dynamic>{},
           };
         }
-        current = (current[parts[i]] as Map<String, dynamic>)['_children']
-            as Map<String, dynamic>;
+        current =
+            (current[parts[i]] as Map<String, dynamic>)['_children']
+                as Map<String, dynamic>;
       }
 
       // 添加文件叶节点
@@ -435,10 +476,17 @@ class SubtitleLibraryService {
     return items;
   }
 
-  /// 获取字幕库目录
+  /// 获取字幕库目录。可在设置中单独指定；未指定时沿用旧行为，
+  /// 放在下载目录下的 subtitle_library，避免升级后找不到已有字幕。
   static Future<Directory> getSubtitleLibraryDirectory() async {
-    final downloadDir = await DownloadPathService.getDownloadDirectory();
-    final libraryDir = Directory(p.join(downloadDir.path, _libraryFolderName));
+    final customPath = StorageService.getString(_customLibraryPathKey);
+    Directory libraryDir;
+    if (customPath != null && customPath.trim().isNotEmpty) {
+      libraryDir = Directory(customPath.trim());
+    } else {
+      final downloadDir = await DownloadPathService.getDownloadDirectory();
+      libraryDir = Directory(p.join(downloadDir.path, _libraryFolderName));
+    }
 
     // 如果不存在则自动创建
     if (!await libraryDir.exists()) {
@@ -449,10 +497,503 @@ class SubtitleLibraryService {
     return libraryDir;
   }
 
+  /// 当前是否使用了自定义字幕库目录。
+  static bool hasCustomSubtitleLibraryPath() {
+    final customPath = StorageService.getString(_customLibraryPathKey);
+    return customPath != null && customPath.trim().isNotEmpty;
+  }
+
+  /// 恢复默认字幕库位置（下载目录/subtitle_library）。
+  static Future<Directory> resetSubtitleLibraryDirectory() async {
+    await StorageService.remove(_customLibraryPathKey);
+    return getSubtitleLibraryDirectory();
+  }
+
+  /// 修改字幕库根目录。不会搬动旧文件；只切换索引目标并重建数据库。
+  static Future<Directory> setSubtitleLibraryDirectory(String path) async {
+    final normalized = p.normalize(path.trim());
+    if (normalized.isEmpty) {
+      return resetSubtitleLibraryDirectory();
+    }
+    await StorageService.setString(_customLibraryPathKey, normalized);
+    final dir = Directory(normalized);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+
+    // 相对路径记录依赖库根目录，换根后旧记录必须清空重建。
+    _dbInitialized = false;
+    _dbInitFuture = null;
+    await SubtitleDatabase.instance.clear();
+    await _rebuildDatabase(dir);
+    _cacheUpdateController.add(null);
+    return dir;
+  }
+
+  /// 可选的“字幕压缩包源目录”（例如 D:\...\ALL）。
+  /// 这里只索引 zip 文件名，不会把 2 万多个压缩包批量解压到字幕库。
+  static Future<Directory?> getSubtitleSourceDirectory() async {
+    final sourcePath = StorageService.getString(_sourceDirectoryKey);
+    if (sourcePath == null || sourcePath.trim().isEmpty) return null;
+    final dir = Directory(sourcePath.trim());
+    return await dir.exists() ? dir : null;
+  }
+
+  static Future<void> setSubtitleSourceDirectory(String? path) async {
+    if (path == null || path.trim().isEmpty) {
+      await StorageService.remove(_sourceDirectoryKey);
+    } else {
+      await StorageService.setString(
+        _sourceDirectoryKey,
+        p.normalize(path.trim()),
+      );
+    }
+    _sourceIndex.clear();
+    _sourceIndexRoot = null;
+    _sourceIndexedAt = null;
+    _loadedSourceRoot = null;
+    try {
+      final cache = await AppPaths.dataFile(_sourceIndexFileName);
+      if (await cache.exists()) await cache.delete();
+    } catch (_) {}
+    _cacheUpdateController.add(null);
+  }
+
   /// 检查字幕库是否存在
   static Future<bool> exists() async {
     final libraryDir = await getSubtitleLibraryDirectory();
     return await libraryDir.exists();
+  }
+
+  static bool _samePath(String? a, String? b) {
+    if (a == null || b == null) return false;
+    return p.normalize(a).toLowerCase() == p.normalize(b).toLowerCase();
+  }
+
+  /// 一次性取得“压缩包源目录”里的作品番号集合。
+  /// 首页只看番号，不需要解压任何字幕。
+  static Future<Set<int>> getSourceWorkIds({bool forceRefresh = false}) async {
+    await _ensureSourceIndex(forceRefresh: forceRefresh);
+    return _sourceIndex.keys.toSet();
+  }
+
+  /// 当前压缩包源索引的文件/作品数量（未扫描时先触发扫描）。
+  static Future<({int archives, int works, DateTime? scannedAt})>
+  getSourceIndexStats({bool forceRefresh = false}) async {
+    await _ensureSourceIndex(forceRefresh: forceRefresh);
+    var archives = 0;
+    for (final paths in _sourceIndex.values) {
+      archives += paths.length;
+    }
+    return (
+      archives: archives,
+      works: _sourceIndex.length,
+      scannedAt: _sourceIndexedAt,
+    );
+  }
+
+  /// 如果字幕库和压缩包源目录都没有命中，返回 false。
+  /// 命中内部文件夹时会同步数据库；命中源目录的 zip 时会按作品按需解压，
+  /// 只落到 `已解析/RJxxxx` 一个文件夹，不会批量处理整个 ALL。
+  static Future<bool> ensureWorkSubtitlesAvailable(int workId) async {
+    if (workId <= 0) return false;
+    await _ensureDatabase();
+    final libraryDir = await getSubtitleLibraryDirectory();
+
+    // 1) 应用库里已有该番号的文件夹：不要求文件夹名正好是 RJ<int>，
+    //    兼容 RJ00424125、RJ01014559 标题后缀、旧版根目录文件夹等写法。
+    final hadRecords = (await SubtitleDatabase.instance.getFilesByWorkId(
+      workId,
+    )).isNotEmpty;
+    final folders = await findWorkSubtitleFolders(libraryDir, workId);
+    for (final folder in folders) {
+      await _syncDirectoryToDatabase(folder.path);
+      final records = await SubtitleDatabase.instance.getFilesByWorkId(workId);
+      if (records.isNotEmpty) {
+        // 首次从目录同步出新记录时刷新首页/列表的“本地字幕”状态。
+        if (!hadRecords) {
+          _cacheUpdateController.add(null);
+        }
+        return true;
+      }
+    }
+
+    // 2) 数据库里已有记录。外部删除字幕文件/文件夹后数据库可能陈旧，
+    //    这里验证至少一个真实文件仍存在；全部不存在就清掉该番号记录。
+    var records = await SubtitleDatabase.instance.getFilesByWorkId(workId);
+    if (records.isNotEmpty) {
+      var anyFileExists = false;
+      for (final record in records) {
+        final file = File(
+          p.joinAll([libraryDir.path, ...record.relativePath.split('/')]),
+        );
+        if (await file.exists()) {
+          anyFileExists = true;
+          break;
+        }
+      }
+      if (anyFileExists) return true;
+      await SubtitleDatabase.instance.deleteByWorkId(workId);
+      records = const [];
+      // 字幕文件/文件夹被外部删除后，让首页/列表尽快掉“本地字幕”标记。
+      _cacheUpdateController.add(null);
+    }
+
+    // 3) 压缩包源目录：按番号找对应 zip，命中后才解压本作品。
+    final sourcePaths = await _lookupSourceArchives(workId);
+    if (sourcePaths.isEmpty) return false;
+
+    // 应用库已有该作品文件夹时，沿用现有名字；否则用 zip 名里的番号，
+    // 保留 RJ00424125 这种前导零写法，避免解压成 RJ424125 造成重复目录。
+    final preferredFolderName = folders.isNotEmpty
+        ? p.basename(folders.first.path)
+        : _targetFolderNameForArchive(sourcePaths.first, workId);
+
+    var imported = false;
+    for (final archivePath in sourcePaths) {
+      final result = await importArchiveFromSource(
+        archivePath,
+        expectedWorkId: workId,
+        targetFolderName: preferredFolderName,
+      );
+      if (result.success && result.importedCount > 0) {
+        imported = true;
+      }
+    }
+    if (imported) {
+      _cacheUpdateController.add(null);
+    }
+    return imported;
+  }
+
+  /// 按番号查找应用库里的作品字幕文件夹。
+  /// 支持 `已解析/RJ00424125`、`已解析/RJ01014559 标题`、旧版根目录
+  /// `RJ00424125` 等命名；不再依赖固定的一两个前导零变体。
+  static Future<List<Directory>> findWorkSubtitleFolders(
+    Directory libraryDir,
+    int workId,
+  ) async {
+    if (workId <= 0) return const [];
+    final roots = <Directory>[
+      Directory(p.join(libraryDir.path, parsedFolderName)),
+      libraryDir,
+    ];
+    final seen = <String>{};
+    final matches = <Directory>[];
+
+    for (final root in roots) {
+      if (!await root.exists()) continue;
+      await for (final entity in root.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final folderName = p.basename(entity.path);
+        if (folderName == parsedFolderName ||
+            folderName == unknownFolderName ||
+            folderName == savedFolderName ||
+            folderName.startsWith('.')) {
+          continue;
+        }
+        if (_extractWorkIdFromPath(folderName) != workId) continue;
+        final key = p.normalize(entity.path).toLowerCase();
+        if (!seen.add(key)) continue;
+        matches.add(entity);
+      }
+    }
+
+    matches.sort((a, b) => a.path.compareTo(b.path));
+    return matches;
+  }
+
+  /// 只解压一个源 zip 到 `已解析/RJ<workId>`，并同步该文件夹的数据库记录。
+  /// 这是“按需处理”，不会把 ALL 里 2 万多个包一次性展开。
+  static Future<ImportResult> importArchiveFromSource(
+    String archivePath, {
+    required int expectedWorkId,
+    String? targetFolderName,
+    Function(String)? onProgress,
+  }) async {
+    final file = File(archivePath);
+    if (!await file.exists()) {
+      return ImportResult(success: false, message: '字幕压缩包不存在: $archivePath');
+    }
+    if (!archivePath.toLowerCase().endsWith('.zip')) {
+      return ImportResult(
+        success: false,
+        message: '源目录按需导入暂只支持 ZIP: ${p.basename(archivePath)}',
+      );
+    }
+
+    try {
+      const maxArchiveSize = 512 * 1024 * 1024; // 512MB，字幕包远小于此
+      if (await file.length() > maxArchiveSize) {
+        return ImportResult(
+          success: false,
+          message: '字幕压缩包过大，已跳过: ${p.basename(archivePath)}',
+        );
+      }
+
+      onProgress?.call('正在读取 ${p.basename(archivePath)}…');
+      final bytes = await file.readAsBytes();
+      final archive = ZipDecoder().decodeBytes(bytes, verify: false);
+
+      final libraryDir = await getSubtitleLibraryDirectory();
+      final requestedFolder = targetFolderName?.trim();
+      final folderName = requestedFolder == null || requestedFolder.isEmpty
+          ? _targetFolderNameForArchive(archivePath, expectedWorkId)
+          : p.basename(requestedFolder);
+      final targetDir = Directory(
+        p.join(libraryDir.path, parsedFolderName, folderName),
+      );
+      if (!await targetDir.exists()) {
+        await targetDir.create(recursive: true);
+      }
+
+      var importedCount = 0;
+      var skippedCount = 0;
+      for (final entry in archive.files) {
+        if (!entry.isFile) continue;
+        final name = entry.name.replaceAll('\\', '/');
+        final extension = p.extension(name).toLowerCase();
+        final ext = extension.startsWith('.')
+            ? extension.substring(1)
+            : extension;
+        if (ext.isEmpty || !_supportedSubtitleExtensions.contains(ext)) {
+          skippedCount++;
+          continue;
+        }
+        final safeSegments = p
+            .split(name)
+            .where(
+              (segment) =>
+                  segment.isNotEmpty &&
+                  segment != '.' &&
+                  segment != '..' &&
+                  !segment.contains(':'),
+            )
+            .toList(growable: true);
+        if (safeSegments.isEmpty) {
+          skippedCount++;
+          continue;
+        }
+        // 有些字幕包的第一层就是作品文件夹（RJ424125/...）。
+        // 目标目录本身已经是 已解析/RJ424125，这里去掉重复层级。
+        if (safeSegments.length > 1 &&
+            _extractWorkIdFromPath(safeSegments.first) == expectedWorkId) {
+          safeSegments.removeAt(0);
+        }
+        final target = File(p.joinAll([targetDir.path, ...safeSegments]));
+        await target.parent.create(recursive: true);
+        final content = entry.content;
+        if (content is! List<int>) {
+          skippedCount++;
+          continue;
+        }
+        await target.writeAsBytes(content, flush: true);
+        importedCount++;
+      }
+
+      if (importedCount == 0) {
+        return ImportResult(
+          success: false,
+          message: '压缩包中没有可识别的字幕文件: ${p.basename(archivePath)}',
+        );
+      }
+
+      onProgress?.call('正在同步字幕索引…');
+      await _syncDirectoryToDatabase(targetDir.path);
+      _cacheUpdateController.add(null);
+      _log.captureOutput(
+        '[SubtitleLibrary] 源压缩包按需导入完成: ${p.basename(archivePath)} '
+        '($importedCount 个文件, 跳过 $skippedCount)',
+      );
+      return ImportResult(
+        success: true,
+        message: '已按需导入 ${p.basename(archivePath)} 的 $importedCount 个字幕文件',
+        importedCount: importedCount,
+      );
+    } catch (e) {
+      _log.captureOutput('[SubtitleLibrary] 源压缩包导入失败: $archivePath, $e');
+      return ImportResult(success: false, message: '按需导入字幕失败: $e');
+    }
+  }
+
+  /// 生成或读取源目录索引。索引只保存 zip 路径，不保存内容。
+  static Future<void> _ensureSourceIndex({bool forceRefresh = false}) async {
+    final sourceDir = await getSubtitleSourceDirectory();
+    if (sourceDir == null) {
+      _sourceIndex.clear();
+      _sourceIndexRoot = null;
+      _sourceIndexedAt = null;
+      _loadedSourceRoot = null;
+      return;
+    }
+
+    if (!forceRefresh &&
+        _sourceIndexedAt != null &&
+        _samePath(_sourceIndexRoot, sourceDir.path)) {
+      return;
+    }
+
+    if (!forceRefresh && !_samePath(_loadedSourceRoot, sourceDir.path)) {
+      final loaded = await _loadSourceCache(sourceDir.path);
+      if (loaded) return;
+    }
+
+    final running = _sourceScanFuture;
+    if (running != null) {
+      await running;
+      return;
+    }
+
+    final future = _scanSourceIndex(sourceDir);
+    _sourceScanFuture = future;
+    try {
+      await future;
+    } finally {
+      if (_sourceScanFuture == future) _sourceScanFuture = null;
+    }
+  }
+
+  static Future<bool> _loadSourceCache(String rootPath) async {
+    try {
+      final cache = await AppPaths.dataFile(_sourceIndexFileName);
+      if (!await cache.exists()) return false;
+      final raw = jsonDecode(await cache.readAsString());
+      if (raw is! Map) return false;
+      final root = raw['root']?.toString();
+      if (root == null || !_samePath(root, rootPath)) {
+        return false;
+      }
+      final works = raw['works'];
+      if (works is! Map) return false;
+      _sourceIndex.clear();
+      for (final entry in works.entries) {
+        final workId = int.tryParse(entry.key.toString());
+        if (workId == null) continue;
+        final paths = entry.value;
+        if (paths is! List) continue;
+        _sourceIndex[workId] = paths
+            .map((value) => value.toString())
+            .where((value) => value.isNotEmpty)
+            .toList(growable: true);
+      }
+      _sourceIndexRoot = p.normalize(rootPath);
+      _loadedSourceRoot = p.normalize(rootPath);
+      final scannedAt = DateTime.tryParse(raw['scanned_at']?.toString() ?? '');
+      _sourceIndexedAt = scannedAt;
+      _log.captureOutput(
+        '[SubtitleLibrary] 读取源目录缓存: ${_sourceIndex.length} 个作品',
+      );
+      return true;
+    } catch (e) {
+      _log.captureOutput('[SubtitleLibrary] 读取源目录缓存失败: $e');
+      return false;
+    }
+  }
+
+  static Future<void> _scanSourceIndex(Directory sourceDir) async {
+    _sourceIndex.clear();
+    var fileCount = 0;
+    await for (final entity in sourceDir.list(
+      recursive: true,
+      followLinks: false,
+    )) {
+      if (entity is! File) continue;
+      final lower = entity.path.toLowerCase();
+      if (!lower.endsWith('.zip')) continue;
+      fileCount++;
+      final workId = _extractWorkIdFromPath(entity.path);
+      if (workId == null || workId <= 0) continue;
+      _sourceIndex.putIfAbsent(workId, () => []).add(entity.path);
+      if (fileCount % 2000 == 0) {
+        _log.captureOutput('[SubtitleLibrary] 源目录索引扫描中: $fileCount 个压缩包');
+      }
+    }
+
+    for (final paths in _sourceIndex.values) {
+      paths.sort();
+    }
+    _sourceIndexRoot = p.normalize(sourceDir.path);
+    _loadedSourceRoot = p.normalize(sourceDir.path);
+    _sourceIndexedAt = DateTime.now();
+    _log.captureOutput(
+      '[SubtitleLibrary] 源目录索引完成: $fileCount 个 zip，'
+      '${_sourceIndex.length} 个作品',
+    );
+    await _saveSourceCache();
+  }
+
+  static Future<void> _saveSourceCache() async {
+    try {
+      final cache = await AppPaths.dataFile(_sourceIndexFileName);
+      final works = <String, List<String>>{};
+      for (final entry in _sourceIndex.entries) {
+        works[entry.key.toString()] = entry.value;
+      }
+      await cache.writeAsString(
+        jsonEncode({
+          'root': _sourceIndexRoot,
+          'scanned_at': _sourceIndexedAt?.toIso8601String(),
+          'works': works,
+        }),
+        flush: true,
+      );
+    } catch (e) {
+      _log.captureOutput('[SubtitleLibrary] 写入源目录缓存失败: $e');
+    }
+  }
+
+  static Future<List<String>> _lookupSourceArchives(int workId) async {
+    await _ensureSourceIndex();
+    var paths = _sourceIndex[workId];
+    if (paths != null && paths.isNotEmpty) {
+      return List<String>.from(paths);
+    }
+
+    // 可能是应用运行期间才往源目录新增的字幕包。两分钟内不重复扫，
+    // 避免每次打开无字幕作品都把 2 万个文件名全量读一遍。
+    final lastScan = _sourceIndexedAt;
+    if (lastScan != null &&
+        DateTime.now().difference(lastScan) > _sourceRescanInterval) {
+      await _ensureSourceIndex(forceRefresh: true);
+      paths = _sourceIndex[workId];
+      if (paths != null && paths.isNotEmpty) {
+        return List<String>.from(paths);
+      }
+    }
+    return const [];
+  }
+
+  static int? _extractWorkIdFromPath(String path) {
+    // 先用文件名/末级目录匹配，避免父目录里恰好带别的 RJ 号时抢走编号。
+    final candidates = <String>[
+      p.basenameWithoutExtension(path),
+      p.basename(path),
+      path,
+    ];
+    for (final candidate in candidates) {
+      final match = RegExp(r'[RrBbVv][Jj]0*(\d{3,9})').firstMatch(candidate);
+      if (match != null) {
+        return int.tryParse(match.group(1) ?? '');
+      }
+      final bare = candidate.split('.').first;
+      if (RegExp(r'^0*\d{5,8}$').hasMatch(bare)) {
+        return int.tryParse(bare);
+      }
+    }
+    return null;
+  }
+
+  /// 从 zip 文件名推导目标字幕文件夹名。
+  /// 优先保留 zip 名里的原始番号（含前导零），例如 RJ00424125.zip
+  /// 落到 `已解析/RJ00424125`，而不是 `已解析/RJ424125`。
+  static String _targetFolderNameForArchive(String archivePath, int workId) {
+    final base = p.basenameWithoutExtension(archivePath);
+    final match = RegExp(r'[RrBbVv][Jj]\d{5,9}').firstMatch(base);
+    if (match != null) {
+      final raw = match.group(0)!;
+      return raw[0].toUpperCase() + raw.substring(1);
+    }
+    return 'RJ$workId';
   }
 
   /// 导入单个字幕文件
@@ -465,10 +1006,7 @@ class SubtitleLibraryService {
       );
 
       if (result == null || result.files.isEmpty) {
-        return ImportResult(
-          success: false,
-          message: '未选择文件',
-        );
+        return ImportResult(success: false, message: '未选择文件');
       }
 
       final libraryDir = await getSubtitleLibraryDirectory();
@@ -506,8 +1044,10 @@ class SubtitleLibraryService {
           File finalDestFile = destFile;
 
           while (await finalDestFile.exists()) {
-            final nameWithoutExt =
-                fileName.substring(0, fileName.lastIndexOf('.'));
+            final nameWithoutExt = fileName.substring(
+              0,
+              fileName.lastIndexOf('.'),
+            );
             final ext = fileName.substring(fileName.lastIndexOf('.'));
             finalFileName = '${nameWithoutExt}_$counter$ext';
             finalDestFile = File(p.join(savedDir.path, finalFileName));
@@ -543,17 +1083,15 @@ class SubtitleLibraryService {
         errorCount: errorCount,
       );
     } catch (e) {
-      return ImportResult(
-        success: false,
-        message: '导入失败: $e',
-      );
+      return ImportResult(success: false, message: '导入失败: $e');
     }
   }
 
   /// 导入文件夹（递归检查子目录，自动分配路径）
   /// [onProgress] - 进度回调，参数为当前进度消息
-  static Future<ImportResult> importFolder(
-      {Function(String)? onProgress}) async {
+  static Future<ImportResult> importFolder({
+    Function(String)? onProgress,
+  }) async {
     AndroidSubtitleDirectorySelection? androidSelection;
     try {
       final String? directoryPath;
@@ -567,18 +1105,12 @@ class SubtitleLibraryService {
       }
 
       if (directoryPath == null) {
-        return ImportResult(
-          success: false,
-          message: '未选择文件夹',
-        );
+        return ImportResult(success: false, message: '未选择文件夹');
       }
 
       final sourceDir = Directory(directoryPath);
       if (!await sourceDir.exists()) {
-        return ImportResult(
-          success: false,
-          message: '文件夹不存在',
-        );
+        return ImportResult(success: false, message: '文件夹不存在');
       }
 
       final libraryDir = await getSubtitleLibraryDirectory();
@@ -602,8 +1134,9 @@ class SubtitleLibraryService {
 
         final folderName = _normalizeFolderName(rootFolderName);
         const targetCategory = parsedFolderName;
-        final targetDir =
-            Directory(p.join(libraryDir.path, targetCategory, folderName));
+        final targetDir = Directory(
+          p.join(libraryDir.path, targetCategory, folderName),
+        );
 
         // 检查目标路径长度
         if (targetDir.path.length > _maxPathLength) {
@@ -616,13 +1149,18 @@ class SubtitleLibraryService {
         // 检查目标文件夹是否已存在，如果存在则合并（复制并替换）
         if (await targetDir.exists()) {
           _log.captureOutput(
-              '[SubtitleLibrary] 检测到同名文件夹，合并并替换同名文件: $folderName');
-          result = await _mergeAndCopyFolder(sourceDir, targetDir,
-              onProgress: onProgress);
+            '[SubtitleLibrary] 检测到同名文件夹，合并并替换同名文件: $folderName',
+          );
+          result = await _mergeAndCopyFolder(
+            sourceDir,
+            targetDir,
+            onProgress: onProgress,
+          );
           parsedFolderCount = 1;
           modifiedPaths.add(targetDir.path);
           _log.captureOutput(
-              '[SubtitleLibrary] 已合并根目录文件夹: $folderName，导入 ${result['successCount']} 个字幕文件');
+            '[SubtitleLibrary] 已合并根目录文件夹: $folderName，导入 ${result['successCount']} 个字幕文件',
+          );
         } else {
           result = await _copyDirectoryWithFilter(
             sourceDir,
@@ -632,7 +1170,8 @@ class SubtitleLibraryService {
           parsedFolderCount = 1;
           modifiedPaths.add(targetDir.path);
           _log.captureOutput(
-              '[SubtitleLibrary] 已解析根目录文件夹: $folderName, 字幕文件: ${result['successCount']}');
+            '[SubtitleLibrary] 已解析根目录文件夹: $folderName, 字幕文件: ${result['successCount']}',
+          );
         }
       } else {
         // 根目录不匹配规则：递归处理子目录
@@ -654,10 +1193,7 @@ class SubtitleLibraryService {
           (result['skippedCount'] ?? 0) + (androidSelection?.skippedCount ?? 0);
 
       if (totalSuccess == 0) {
-        return ImportResult(
-          success: false,
-          message: '文件夹中没有找到字幕文件',
-        );
+        return ImportResult(success: false, message: '文件夹中没有找到字幕文件');
       }
 
       String message = '成功导入 $totalSuccess 个字幕文件';
@@ -677,15 +1213,19 @@ class SubtitleLibraryService {
       // 刷新相关文件夹缓存
       if (modifiedPaths.isNotEmpty) {
         onProgress?.call('正在刷新缓存...');
-        await _refreshDirectoriesAfterChange(modifiedPaths,
-            onProgress: onProgress);
+        await _refreshDirectoriesAfterChange(
+          modifiedPaths,
+          onProgress: onProgress,
+        );
       } else {
         // 如果没有收集到具体路径（异常情况），回退到刷新整个分类
         final parsedDirPath = p.join(libraryDir.path, parsedFolderName);
         final unknownDirPath = p.join(libraryDir.path, unknownFolderName);
         onProgress?.call('正在刷新缓存...');
-        await _refreshDirectoriesAfterChange({parsedDirPath, unknownDirPath},
-            onProgress: onProgress);
+        await _refreshDirectoriesAfterChange({
+          parsedDirPath,
+          unknownDirPath,
+        }, onProgress: onProgress);
       }
 
       return ImportResult(
@@ -695,10 +1235,7 @@ class SubtitleLibraryService {
         errorCount: totalError,
       );
     } catch (e) {
-      return ImportResult(
-        success: false,
-        message: '导入文件夹失败: $e',
-      );
+      return ImportResult(success: false, message: '导入文件夹失败: $e');
     } finally {
       final selection = androidSelection;
       if (selection != null) {
@@ -713,8 +1250,9 @@ class SubtitleLibraryService {
 
   /// 导入压缩包（支持多层嵌套解压）
   /// [onProgress] - 进度回调，参数为当前进度消息
-  static Future<ImportResult> importArchive(
-      {Function(String)? onProgress}) async {
+  static Future<ImportResult> importArchive({
+    Function(String)? onProgress,
+  }) async {
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.custom,
@@ -722,18 +1260,12 @@ class SubtitleLibraryService {
       );
 
       if (result == null || result.files.isEmpty) {
-        return ImportResult(
-          success: false,
-          message: '未选择压缩包',
-        );
+        return ImportResult(success: false, message: '未选择压缩包');
       }
 
       final platformFile = result.files.first;
       if (platformFile.path == null) {
-        return ImportResult(
-          success: false,
-          message: '无法访问文件',
-        );
+        return ImportResult(success: false, message: '无法访问文件');
       }
 
       final archiveFile = File(platformFile.path!);
@@ -758,16 +1290,10 @@ class SubtitleLibraryService {
         if (platformFile.extension == 'zip') {
           ZipDecoder().decodeBytes(bytes, verify: false);
         } else {
-          return ImportResult(
-            success: false,
-            message: '暂只支持 ZIP 格式压缩包',
-          );
+          return ImportResult(success: false, message: '暂只支持 ZIP 格式压缩包');
         }
       } catch (e) {
-        return ImportResult(
-          success: false,
-          message: '解压失败，可能是加密的压缩包: $e',
-        );
+        return ImportResult(success: false, message: '解压失败，可能是加密的压缩包: $e');
       }
 
       // 创建临时目录用于解压
@@ -788,7 +1314,9 @@ class SubtitleLibraryService {
         // 如果压缩包名符合 RJ 号格式，且内容不是已经包含在同名文件夹中，则创建文件夹
         final zipName = platformFile.name;
         final zipNameWithoutExt = zipName.replaceAll(
-            RegExp(r'\.(zip|rar|7z)$', caseSensitive: false), '');
+          RegExp(r'\.(zip|rar|7z)$', caseSensitive: false),
+          '',
+        );
 
         String relativePath = '';
 
@@ -806,12 +1334,15 @@ class SubtitleLibraryService {
           }
 
           if (rootArchive != null) {
-            final shouldCreate =
-                _shouldCreateNewFolder(rootArchive, zipNameWithoutExt);
+            final shouldCreate = _shouldCreateNewFolder(
+              rootArchive,
+              zipNameWithoutExt,
+            );
             if (shouldCreate) {
               relativePath = zipNameWithoutExt;
               _log.captureOutput(
-                  '[SubtitleLibrary] 根压缩包符合 RJ 格式且内容分散，将解压到: $relativePath');
+                '[SubtitleLibrary] 根压缩包符合 RJ 格式且内容分散，将解压到: $relativePath',
+              );
             }
           }
         }
@@ -847,7 +1378,8 @@ class SubtitleLibraryService {
         final unknownCount = result['unknownCount'] ?? 0;
 
         _log.captureOutput(
-            '[SubtitleLibrary] 已解析: $parsedCount 个文件夹, 未知作品: $unknownCount 个文件夹');
+          '[SubtitleLibrary] 已解析: $parsedCount 个文件夹, 未知作品: $unknownCount 个文件夹',
+        );
       } finally {
         // 清理临时目录
         onProgress?.call('正在清理临时文件...');
@@ -876,24 +1408,25 @@ class SubtitleLibraryService {
         if (stats.skippedCount > 0) {
           message += '\n跳过 ${stats.skippedCount} 个非字幕文件';
         }
-        return ImportResult(
-          success: false,
-          message: message,
-        );
+        return ImportResult(success: false, message: message);
       }
 
       // 刷新相关文件夹缓存
       if (modifiedPaths.isNotEmpty) {
         onProgress?.call('正在刷新缓存...');
-        await _refreshDirectoriesAfterChange(modifiedPaths,
-            onProgress: onProgress);
+        await _refreshDirectoriesAfterChange(
+          modifiedPaths,
+          onProgress: onProgress,
+        );
       } else {
         // 如果没有收集到具体路径（异常情况），回退到刷新整个分类
         final parsedDirPath = p.join(libraryDir.path, parsedFolderName);
         final unknownDirPath = p.join(libraryDir.path, unknownFolderName);
         onProgress?.call('正在刷新缓存...');
-        await _refreshDirectoriesAfterChange({parsedDirPath, unknownDirPath},
-            onProgress: onProgress);
+        await _refreshDirectoriesAfterChange({
+          parsedDirPath,
+          unknownDirPath,
+        }, onProgress: onProgress);
       }
 
       String message = '成功导入 ${stats.successCount} 个字幕文件';
@@ -914,10 +1447,7 @@ class SubtitleLibraryService {
         errorCount: stats.errorCount,
       );
     } catch (e) {
-      return ImportResult(
-        success: false,
-        message: '导入压缩包失败: $e',
-      );
+      return ImportResult(success: false, message: '导入压缩包失败: $e');
     }
   }
 
@@ -999,7 +1529,8 @@ class SubtitleLibraryService {
         if (content.length > maxContentSize) {
           final sizeInMB = (content.length / (1024 * 1024)).toStringAsFixed(1);
           _log.captureOutput(
-              '[SubtitleLibrary] 文件过大，跳过: $decodedName ($sizeInMB MB)');
+            '[SubtitleLibrary] 文件过大，跳过: $decodedName ($sizeInMB MB)',
+          );
           stats.sizeErrorCount++;
           stats.skippedCount++;
           continue;
@@ -1013,7 +1544,8 @@ class SubtitleLibraryService {
       // 判断是否是嵌套的压缩包
       if (fileExtension == 'zip') {
         _log.captureOutput(
-            '[SubtitleLibrary] 发现嵌套压缩包 (depth=${depth + 1}): $decodedName');
+          '[SubtitleLibrary] 发现嵌套压缩包 (depth=${depth + 1}): $decodedName',
+        );
         stats.nestedArchiveCount++;
 
         // 先解析嵌套压缩包以判断是否需要创建文件夹
@@ -1022,27 +1554,33 @@ class SubtitleLibraryService {
           nestedArchive = ZipDecoder().decodeBytes(content, verify: false);
         } catch (e) {
           _log.captureOutput(
-              '[SubtitleLibrary] 解析嵌套压缩包失败: $decodedName, 错误: $e');
+            '[SubtitleLibrary] 解析嵌套压缩包失败: $decodedName, 错误: $e',
+          );
           stats.decodeErrorCount++;
           stats.errorCount++;
           continue;
         }
 
         // 智能判断是否需要为嵌套压缩包创建文件夹
-        final zipNameWithoutExt =
-            decodedName.replaceAll(RegExp(r'\.zip$', caseSensitive: false), '');
-        final shouldCreateFolder =
-            _shouldCreateNewFolder(nestedArchive, zipNameWithoutExt);
+        final zipNameWithoutExt = decodedName.replaceAll(
+          RegExp(r'\.zip$', caseSensitive: false),
+          '',
+        );
+        final shouldCreateFolder = _shouldCreateNewFolder(
+          nestedArchive,
+          zipNameWithoutExt,
+        );
 
         // 根据智能判断决定相对路径
         final nestedRelativePath = shouldCreateFolder
             ? (relativePath.isEmpty
-                ? zipNameWithoutExt
-                : '$relativePath/$zipNameWithoutExt')
+                  ? zipNameWithoutExt
+                  : '$relativePath/$zipNameWithoutExt')
             : relativePath; // 不创建文件夹时使用当前相对路径
 
         _log.captureOutput(
-            '[SubtitleLibrary] 嵌套压缩包${shouldCreateFolder ? "需要创建文件夹" : "直接解压"}: $zipNameWithoutExt');
+          '[SubtitleLibrary] 嵌套压缩包${shouldCreateFolder ? "需要创建文件夹" : "直接解压"}: $zipNameWithoutExt',
+        );
 
         // 递归处理嵌套压缩包
         await _processArchiveBytes(
@@ -1060,10 +1598,13 @@ class SubtitleLibraryService {
       // 处理字幕文件
       if (FileIconUtils.isLyricFile(fileName)) {
         try {
-          final fullRelativePath =
-              relativePath.isEmpty ? decodedName : '$relativePath/$decodedName';
-          var targetFilePath =
-              _joinRelativePath(targetBasePath, fullRelativePath);
+          final fullRelativePath = relativePath.isEmpty
+              ? decodedName
+              : '$relativePath/$decodedName';
+          var targetFilePath = _joinRelativePath(
+            targetBasePath,
+            fullRelativePath,
+          );
 
           // 检查路径长度，如果过长则缩短
           if (targetFilePath.length > _maxPathLength) {
@@ -1093,7 +1634,8 @@ class SubtitleLibraryService {
           }
 
           _log.captureOutput(
-              '[SubtitleLibrary] 解压字幕 (depth=$depth): ${targetFile.path.substring(targetBasePath.length)}');
+            '[SubtitleLibrary] 解压字幕 (depth=$depth): ${targetFile.path.substring(targetBasePath.length)}',
+          );
         } catch (e) {
           stats.errorCount++;
           _log.captureOutput('[SubtitleLibrary] 写入文件失败: $decodedName, 错误: $e');
@@ -1134,15 +1676,18 @@ class SubtitleLibraryService {
     await _refreshDirectoriesAfterChange({directoryPath});
   }
 
-  static Future<void> _refreshDirectoriesAfterChange(Set<String> directoryPaths,
-      {Function(String)? onProgress}) async {
+  static Future<void> _refreshDirectoriesAfterChange(
+    Set<String> directoryPaths, {
+    Function(String)? onProgress,
+  }) async {
     if (directoryPaths.isEmpty) return;
 
     try {
       // 如果变更目录过多，整体重建
       if (directoryPaths.length > 50) {
         _log.captureOutput(
-            '[SubtitleLibrary] 变更文件夹数量过多 (${directoryPaths.length})，切换为全量重建');
+          '[SubtitleLibrary] 变更文件夹数量过多 (${directoryPaths.length})，切换为全量重建',
+        );
         onProgress?.call('正在重建索引...');
         final libraryDir = await getSubtitleLibraryDirectory();
         await _rebuildDatabase(libraryDir);
@@ -1211,16 +1756,12 @@ class SubtitleLibraryService {
     final libraryDir = await getSubtitleLibraryDirectory();
     final libraryRoot = p.normalize(libraryDir.path);
     final normalizedFilePath = p.normalize(filePath);
-    final relativePath = p.relative(
-      normalizedFilePath,
-      from: libraryRoot,
-    );
+    final relativePath = p.relative(normalizedFilePath, from: libraryRoot);
 
-    if (relativePath == '.' || relativePath == '..' ||
+    if (relativePath == '.' ||
+        relativePath == '..' ||
         relativePath.startsWith('..${p.separator}')) {
-      _log.captureOutput(
-        '[SubtitleLibrary] 跳过库目录外文件的数据库清理: $filePath',
-      );
+      _log.captureOutput('[SubtitleLibrary] 跳过库目录外文件的数据库清理: $filePath');
       return;
     }
 
@@ -1266,7 +1807,8 @@ class SubtitleLibraryService {
       }
 
       // 检查目标是否已存在
-      final targetExists = await FileSystemEntity.isFile(newPath) ||
+      final targetExists =
+          await FileSystemEntity.isFile(newPath) ||
           await FileSystemEntity.isDirectory(newPath);
 
       if (entity == FileSystemEntityType.file) {
@@ -1282,32 +1824,39 @@ class SubtitleLibraryService {
           String finalPath;
 
           do {
-            finalPath =
-                p.join(targetFolderPath, '${nameWithoutExt}_$counter$ext');
+            finalPath = p.join(
+              targetFolderPath,
+              '${nameWithoutExt}_$counter$ext',
+            );
             counter++;
           } while (await File(finalPath).exists());
 
           await File(sourcePath).rename(finalPath);
           _log.captureOutput(
-              '[SubtitleLibrary] 文件已移动（重命名）: $sourcePath -> $finalPath');
+            '[SubtitleLibrary] 文件已移动（重命名）: $sourcePath -> $finalPath',
+          );
         } else {
           await File(sourcePath).rename(newPath);
           _log.captureOutput(
-              '[SubtitleLibrary] 文件已移动: $sourcePath -> $newPath');
+            '[SubtitleLibrary] 文件已移动: $sourcePath -> $newPath',
+          );
         }
       } else if (entity == FileSystemEntityType.directory) {
         if (targetExists && await FileSystemEntity.isDirectory(newPath)) {
           // 文件夹冲突：合并内容
           _log.captureOutput(
-              '[SubtitleLibrary] 检测到同名文件夹，开始合并: $sourcePath -> $newPath');
+            '[SubtitleLibrary] 检测到同名文件夹，开始合并: $sourcePath -> $newPath',
+          );
           await _mergeFolders(sourcePath, newPath);
           _log.captureOutput(
-              '[SubtitleLibrary] 文件夹已合并: $sourcePath -> $newPath');
+            '[SubtitleLibrary] 文件夹已合并: $sourcePath -> $newPath',
+          );
         } else {
           // 目标不存在或是文件，直接重命名
           await Directory(sourcePath).rename(newPath);
           _log.captureOutput(
-              '[SubtitleLibrary] 文件夹已移动: $sourcePath -> $newPath');
+            '[SubtitleLibrary] 文件夹已移动: $sourcePath -> $newPath',
+          );
         }
       } else {
         return false;
@@ -1325,7 +1874,9 @@ class SubtitleLibraryService {
   /// 合并两个文件夹（将源文件夹内容移动到目标文件夹）
   /// 用于移动操作，会删除源文件夹，同名文件直接替换
   static Future<void> _mergeFolders(
-      String sourceFolder, String targetFolder) async {
+    String sourceFolder,
+    String targetFolder,
+  ) async {
     final sourceDir = Directory(sourceFolder);
     final targetDir = Directory(targetFolder);
 
@@ -1378,8 +1929,10 @@ class SubtitleLibraryService {
     int skippedCount = 0;
 
     try {
-      await for (final entity
-          in sourceDir.list(recursive: true, followLinks: false)) {
+      await for (final entity in sourceDir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is File) {
           final fileName = entity.path.split(Platform.pathSeparator).last;
 
@@ -1389,17 +1942,21 @@ class SubtitleLibraryService {
           }
 
           try {
-            final relativePath =
-                entity.path.substring(sourceDir.path.length + 1);
-            var targetFilePath =
-                _joinRelativePath(targetDir.path, relativePath);
+            final relativePath = entity.path.substring(
+              sourceDir.path.length + 1,
+            );
+            var targetFilePath = _joinRelativePath(
+              targetDir.path,
+              relativePath,
+            );
 
             // 检查路径长度，如果过长则缩短
             if (targetFilePath.length > _maxPathLength) {
               targetFilePath = _shortenPath(targetFilePath, fileName);
               if (targetFilePath.isEmpty) {
                 _log.captureOutput(
-                    '[SubtitleLibrary] 路径过长无法缩短，跳过: $relativePath');
+                  '[SubtitleLibrary] 路径过长无法缩短，跳过: $relativePath',
+                );
                 skippedCount++;
                 continue;
               }
@@ -1428,7 +1985,8 @@ class SubtitleLibraryService {
       }
     } catch (e) {
       _log.captureOutput(
-          '[SubtitleLibrary] 合并复制目录失败: ${sourceDir.path}, 错误: $e');
+        '[SubtitleLibrary] 合并复制目录失败: ${sourceDir.path}, 错误: $e',
+      );
       errorCount++;
     }
 
@@ -1441,7 +1999,8 @@ class SubtitleLibraryService {
 
   /// 获取指定目录下的直接子文件夹（用于树形浏览）
   static Future<List<Map<String, dynamic>>> getSubFolders(
-      String parentPath) async {
+    String parentPath,
+  ) async {
     final parentDir = Directory(parentPath);
 
     if (!await parentDir.exists()) {
@@ -1454,10 +2013,7 @@ class SubtitleLibraryService {
       await for (final entity in parentDir.list(followLinks: false)) {
         if (entity is Directory) {
           final name = entity.path.split(Platform.pathSeparator).last;
-          folders.add({
-            'name': name,
-            'path': entity.path,
-          });
+          folders.add({'name': name, 'path': entity.path});
         }
       }
     } catch (e) {
@@ -1465,8 +2021,9 @@ class SubtitleLibraryService {
     }
 
     // 按名称排序
-    folders
-        .sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
+    folders.sort(
+      (a, b) => (a['name'] as String).compareTo(b['name'] as String),
+    );
 
     return folders;
   }
@@ -1483,19 +2040,15 @@ class SubtitleLibraryService {
     final folders = <Map<String, dynamic>>[];
 
     // 添加根目录选项
-    folders.add({
-      'name': '根目录',
-      'path': libraryDir.path,
-    });
+    folders.add({'name': '根目录', 'path': libraryDir.path});
 
-    await for (final entity
-        in libraryDir.list(recursive: true, followLinks: false)) {
+    await for (final entity in libraryDir.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entity is Directory) {
         final relativePath = entity.path.substring(libraryDir.path.length + 1);
-        folders.add({
-          'name': relativePath,
-          'path': entity.path,
-        });
+        folders.add({'name': relativePath, 'path': entity.path});
       }
     }
 
@@ -1508,11 +2061,7 @@ class SubtitleLibraryService {
     final libraryDir = await getSubtitleLibraryDirectory();
 
     if (!await libraryDir.exists()) {
-      return LibraryStats(
-        totalFiles: 0,
-        totalSize: 0,
-        folderCount: 0,
-      );
+      return LibraryStats(totalFiles: 0, totalSize: 0, folderCount: 0);
     }
 
     // 确保数据库已初始化
@@ -1556,8 +2105,11 @@ class SubtitleLibraryService {
         return part;
       }).toList();
 
-      final newPath =
-          [rootPart, ...shortenedMiddle, fileName].join(Platform.pathSeparator);
+      final newPath = [
+        rootPart,
+        ...shortenedMiddle,
+        fileName,
+      ].join(Platform.pathSeparator);
 
       // 如果还是太长，进一步缩短
       if (newPath.length > _maxPathLength) {
@@ -1608,8 +2160,9 @@ class SubtitleLibraryService {
 
       // 如果当前目录有子目录，递归处理它们
       for (final subDir in subDirs) {
-        final originalFolderName =
-            subDir.path.split(Platform.pathSeparator).last;
+        final originalFolderName = subDir.path
+            .split(Platform.pathSeparator)
+            .last;
 
         // 检查子目录名是否匹配规则
         if (_matchFolderPattern(originalFolderName)) {
@@ -1618,13 +2171,15 @@ class SubtitleLibraryService {
 
           // 匹配规则：整个子目录移动到"已解析"
           const targetCategory = parsedFolderName;
-          final targetDir =
-              Directory(p.join(libraryDir.path, targetCategory, folderName));
+          final targetDir = Directory(
+            p.join(libraryDir.path, targetCategory, folderName),
+          );
 
           // 检查目标路径长度
           if (targetDir.path.length > _maxPathLength) {
             _log.captureOutput(
-                '[SubtitleLibrary] 目标路径过长，跳过文件夹: $folderName (${targetDir.path.length} 字符)');
+              '[SubtitleLibrary] 目标路径过长，跳过文件夹: $folderName (${targetDir.path.length} 字符)',
+            );
             errorCount++;
             continue;
           }
@@ -1634,16 +2189,21 @@ class SubtitleLibraryService {
           // 检查目标文件夹是否已存在，如果存在则合并（复制并替换）
           if (await targetDir.exists()) {
             _log.captureOutput(
-                '[SubtitleLibrary] 检测到同名文件夹，合并并替换同名文件: $folderName');
-            final result = await _mergeAndCopyFolder(subDir, targetDir,
-                onProgress: onProgress);
+              '[SubtitleLibrary] 检测到同名文件夹，合并并替换同名文件: $folderName',
+            );
+            final result = await _mergeAndCopyFolder(
+              subDir,
+              targetDir,
+              onProgress: onProgress,
+            );
             successCount += result['successCount'] ?? 0;
             errorCount += result['errorCount'] ?? 0;
             skippedCount += result['skippedCount'] ?? 0;
             parsedCount++;
             modifiedPaths?.add(targetDir.path);
             _log.captureOutput(
-                '[SubtitleLibrary] 已合并文件夹: $folderName，导入 ${result['successCount']} 个字幕文件');
+              '[SubtitleLibrary] 已合并文件夹: $folderName，导入 ${result['successCount']} 个字幕文件',
+            );
           } else {
             final result = await _copyDirectoryWithFilter(
               subDir,
@@ -1657,7 +2217,8 @@ class SubtitleLibraryService {
             modifiedPaths?.add(targetDir.path);
 
             _log.captureOutput(
-                '[SubtitleLibrary] 已解析文件夹: $folderName, 字幕文件: ${result['successCount']}');
+              '[SubtitleLibrary] 已解析文件夹: $folderName, 字幕文件: ${result['successCount']}',
+            );
           }
         } else {
           // 不匹配规则：递归检查子目录内部
@@ -1681,12 +2242,14 @@ class SubtitleLibraryService {
               final folderName = originalFolderName; // 未知作品不需要标准化
               const targetCategory = unknownFolderName;
               final targetDir = Directory(
-                  p.join(libraryDir.path, targetCategory, folderName));
+                p.join(libraryDir.path, targetCategory, folderName),
+              );
 
               // 检查目标路径长度
               if (targetDir.path.length > _maxPathLength) {
                 _log.captureOutput(
-                    '[SubtitleLibrary] 目标路径过长，跳过文件夹: $folderName (${targetDir.path.length} 字符)');
+                  '[SubtitleLibrary] 目标路径过长，跳过文件夹: $folderName (${targetDir.path.length} 字符)',
+                );
                 errorCount++;
                 continue;
               }
@@ -1696,16 +2259,21 @@ class SubtitleLibraryService {
               // 检查目标文件夹是否已存在，如果存在则合并（复制并替换）
               if (await targetDir.exists()) {
                 _log.captureOutput(
-                    '[SubtitleLibrary] 检测到同名文件夹，合并并替换同名文件: $folderName');
-                final result = await _mergeAndCopyFolder(subDir, targetDir,
-                    onProgress: onProgress);
+                  '[SubtitleLibrary] 检测到同名文件夹，合并并替换同名文件: $folderName',
+                );
+                final result = await _mergeAndCopyFolder(
+                  subDir,
+                  targetDir,
+                  onProgress: onProgress,
+                );
                 successCount += result['successCount'] ?? 0;
                 errorCount += result['errorCount'] ?? 0;
                 skippedCount += result['skippedCount'] ?? 0;
                 unknownCount++;
                 modifiedPaths?.add(targetDir.path);
                 _log.captureOutput(
-                    '[SubtitleLibrary] 已合并未知作品: $folderName，导入 ${result['successCount']} 个字幕文件');
+                  '[SubtitleLibrary] 已合并未知作品: $folderName，导入 ${result['successCount']} 个字幕文件',
+                );
               } else {
                 final result = await _copyDirectoryWithFilter(
                   subDir,
@@ -1719,7 +2287,8 @@ class SubtitleLibraryService {
                 modifiedPaths?.add(targetDir.path);
 
                 _log.captureOutput(
-                    '[SubtitleLibrary] 未知作品: $folderName, 字幕文件: ${result['successCount']}');
+                  '[SubtitleLibrary] 未知作品: $folderName, 字幕文件: ${result['successCount']}',
+                );
               }
             }
           }
@@ -1733,8 +2302,9 @@ class SubtitleLibraryService {
           if (FileIconUtils.isLyricFile(fileName)) {
             try {
               const targetCategory = unknownFolderName;
-              final targetDir =
-                  Directory(p.join(libraryDir.path, targetCategory));
+              final targetDir = Directory(
+                p.join(libraryDir.path, targetCategory),
+              );
               await targetDir.create(recursive: true);
 
               var targetFilePath = p.join(targetDir.path, fileName);
@@ -1744,7 +2314,8 @@ class SubtitleLibraryService {
                 targetFilePath = _shortenPath(targetFilePath, fileName);
                 if (targetFilePath.isEmpty) {
                   _log.captureOutput(
-                      '[SubtitleLibrary] 根目录文件路径过长，跳过: $fileName');
+                    '[SubtitleLibrary] 根目录文件路径过长，跳过: $fileName',
+                  );
                   skippedCount++;
                   continue;
                 }
@@ -1757,7 +2328,8 @@ class SubtitleLibraryService {
             } catch (e) {
               errorCount++;
               _log.captureOutput(
-                  '[SubtitleLibrary] 复制根目录文件失败: $fileName, 错误: $e');
+                '[SubtitleLibrary] 复制根目录文件失败: $fileName, 错误: $e',
+              );
             }
           } else {
             skippedCount++;
@@ -1766,7 +2338,8 @@ class SubtitleLibraryService {
       }
     } catch (e) {
       _log.captureOutput(
-          '[SubtitleLibrary] 处理目录失败: ${currentDir.path}, 错误: $e');
+        '[SubtitleLibrary] 处理目录失败: ${currentDir.path}, 错误: $e',
+      );
       errorCount++;
     }
 
@@ -1782,8 +2355,10 @@ class SubtitleLibraryService {
   /// 检查目录是否包含字幕文件
   static Future<bool> _hasSubtitleFiles(Directory dir) async {
     try {
-      await for (final entity
-          in dir.list(recursive: true, followLinks: false)) {
+      await for (final entity in dir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is File) {
           final fileName = entity.path.split(Platform.pathSeparator).last;
           if (FileIconUtils.isLyricFile(fileName)) {
@@ -1808,8 +2383,10 @@ class SubtitleLibraryService {
     int skippedCount = 0;
 
     try {
-      await for (final entity
-          in sourceDir.list(recursive: true, followLinks: false)) {
+      await for (final entity in sourceDir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
         if (entity is File) {
           final fileName = entity.path.split(Platform.pathSeparator).last;
 
@@ -1819,17 +2396,21 @@ class SubtitleLibraryService {
           }
 
           try {
-            final relativePath =
-                entity.path.substring(sourceDir.path.length + 1);
-            var targetFilePath =
-                _joinRelativePath(targetDir.path, relativePath);
+            final relativePath = entity.path.substring(
+              sourceDir.path.length + 1,
+            );
+            var targetFilePath = _joinRelativePath(
+              targetDir.path,
+              relativePath,
+            );
 
             // 检查路径长度，如果过长则缩短
             if (targetFilePath.length > _maxPathLength) {
               targetFilePath = _shortenPath(targetFilePath, fileName);
               if (targetFilePath.isEmpty) {
                 _log.captureOutput(
-                    '[SubtitleLibrary] 路径过长无法缩短，跳过: $relativePath');
+                  '[SubtitleLibrary] 路径过长无法缩短，跳过: $relativePath',
+                );
                 skippedCount++;
                 continue;
               }
@@ -1909,7 +2490,8 @@ class SubtitleLibraryService {
             final targetPath = p.join(parsedFolderPath, normalizedName);
 
             _log.captureOutput(
-                '[SubtitleLibrary] 迁移旧格式文件夹: $folderName -> 已解析/$normalizedName');
+              '[SubtitleLibrary] 迁移旧格式文件夹: $folderName -> 已解析/$normalizedName',
+            );
 
             try {
               if (await Directory(targetPath).exists()) {
@@ -1928,7 +2510,8 @@ class SubtitleLibraryService {
 
       if (migratedCount > 0) {
         _log.captureOutput(
-            '[SubtitleLibrary] 成功迁移 $migratedCount 个旧格式文件夹到"已解析"');
+          '[SubtitleLibrary] 成功迁移 $migratedCount 个旧格式文件夹到"已解析"',
+        );
       }
     } catch (e) {
       _log.captureOutput('[SubtitleLibrary] 迁移旧格式文件夹失败: $e');
@@ -1944,7 +2527,8 @@ class SubtitleLibraryService {
     final normalized = SubtitleLibraryRules.normalizeWorkFolderName(folderName);
     if (normalized != folderName) {
       _log.captureOutput(
-          '[SubtitleLibrary] 标准化文件夹名: $folderName -> $normalized');
+        '[SubtitleLibrary] 标准化文件夹名: $folderName -> $normalized',
+      );
     }
     return normalized;
   }
@@ -1956,12 +2540,15 @@ class SubtitleLibraryService {
   /// 3. 如果根目录只有一个文件夹，且文件夹名与ZIP名相同，不需要创建
   static bool _shouldCreateNewFolder(Archive archive, String zipName) {
     final rootItems = SubtitleLibraryRules.archiveRootItems(archive);
-    final shouldCreate =
-        SubtitleLibraryRules.shouldCreateNewFolder(rootItems, zipName);
+    final shouldCreate = SubtitleLibraryRules.shouldCreateNewFolder(
+      rootItems,
+      zipName,
+    );
 
     if (rootItems.length == 1 && shouldCreate) {
       _log.captureOutput(
-          '[SubtitleLibrary] 压缩包内文件夹名 "${rootItems.first}" 与 ZIP 名 "$zipName" 不同，创建文件夹');
+        '[SubtitleLibrary] 压缩包内文件夹名 "${rootItems.first}" 与 ZIP 名 "$zipName" 不同，创建文件夹',
+      );
     } else if (rootItems.length == 1) {
       _log.captureOutput('[SubtitleLibrary] 压缩包内文件夹名与 ZIP 名相同，直接解压');
     }
@@ -1971,7 +2558,9 @@ class SubtitleLibraryService {
 
   /// 递归删除目录并显示进度
   static Future<void> _deleteDirectoryWithProgress(
-      Directory dir, Function(String)? onProgress) async {
+    Directory dir,
+    Function(String)? onProgress,
+  ) async {
     try {
       await for (final entity in dir.list(followLinks: false)) {
         if (entity is Directory) {

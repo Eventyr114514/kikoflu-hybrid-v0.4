@@ -73,7 +73,7 @@ class ForceLocalOnlyNotifier extends StateNotifier<bool> {
     unawaited(_load());
   }
 
-  static const _prefKey = 'flutter.local_source_force_offline';
+  static const _prefKey = 'local_source_force_offline';
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();

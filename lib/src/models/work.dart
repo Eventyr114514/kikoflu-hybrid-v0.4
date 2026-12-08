@@ -19,6 +19,11 @@ class Work extends Equatable {
   final String? age;
   final String? release;
 
+  /// 服务端记录的创建/入库时间（Kikoeru 为本地入库，one 站为收录时间）。
+  /// one 站详情实际使用 `create_date` 字段，反序列化时兼容两者。
+  @JsonKey(name: 'created_at')
+  final String? createdAt;
+
   @JsonKey(name: 'dl_count')
   final int? dlCount;
 
@@ -73,6 +78,7 @@ class Work extends Equatable {
     this.tags,
     this.age,
     this.release,
+    this.createdAt,
     this.dlCount,
     this.price,
     this.reviewCount,
@@ -176,6 +182,7 @@ class Work extends Equatable {
     List<Tag>? tags,
     String? age,
     String? release,
+    String? createdAt,
     int? dlCount,
     int? price,
     int? reviewCount,
@@ -203,6 +210,7 @@ class Work extends Equatable {
       tags: tags ?? this.tags,
       age: age ?? this.age,
       release: release ?? this.release,
+      createdAt: createdAt ?? this.createdAt,
       dlCount: dlCount ?? this.dlCount,
       price: price ?? this.price,
       reviewCount: reviewCount ?? this.reviewCount,
@@ -234,6 +242,7 @@ class Work extends Equatable {
         tags,
         age,
         release,
+        createdAt,
         dlCount,
         price,
         reviewCount,

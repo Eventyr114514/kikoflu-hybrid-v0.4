@@ -14,6 +14,7 @@ class WorkCoverFrame extends StatelessWidget {
     required this.isLandscape,
     required this.layers,
     this.showSubtitleBadge = false,
+    this.subtitleIsLocal = false,
     this.showLocalBadge = false,
     this.showAgeRating = false,
     this.age,
@@ -24,6 +25,7 @@ class WorkCoverFrame extends StatelessWidget {
   final bool isLandscape;
   final List<Widget> layers;
   final bool showSubtitleBadge;
+  final bool subtitleIsLocal;
   final bool showLocalBadge;
   final bool showAgeRating;
   final String? age;
@@ -75,7 +77,8 @@ class WorkCoverFrame extends StatelessWidget {
                           compact: true,
                         ),
                       ),
-                    if (showSubtitleBadge) const _SubtitleBadge(),
+                    if (showSubtitleBadge)
+                      _SubtitleBadge(isLocal: subtitleIsLocal),
                   ],
                 ),
               ),
@@ -126,20 +129,20 @@ class _LocalBadge extends StatelessWidget {
 }
 
 class _SubtitleBadge extends StatelessWidget {
-  const _SubtitleBadge();
+  const _SubtitleBadge({required this.isLocal});
+
+  final bool isLocal;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-
     return Positioned(
       right: _coverBadgeInset,
       bottom: _coverBadgeInset,
       child: Container(
         key: const ValueKey('work-cover-subtitle-badge'),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: colorScheme.primary,
+          color: const Color(0xFFD32F2F),
           borderRadius: BorderRadius.circular(6),
           boxShadow: [
             BoxShadow(
@@ -150,13 +153,15 @@ class _SubtitleBadge extends StatelessWidget {
           ],
         ),
         child: Text(
-          S.of(context).subtitleBadge,
-          style: TextStyle(
-            color: colorScheme.onPrimary,
-            fontSize: 11,
-            fontWeight: FontWeight.w700,
+          isLocal
+              ? S.of(context).localSubtitleBadge
+              : S.of(context).onlineSubtitleBadge,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
             height: 1.1,
-            letterSpacing: 0.5,
+            letterSpacing: 0.2,
           ),
         ),
       ),

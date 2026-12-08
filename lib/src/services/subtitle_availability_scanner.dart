@@ -23,15 +23,12 @@ class SubtitleAvailabilityScanner {
     }
 
     final matchedAudioTitles = <String>{};
-    final parsedFolderPath = p.join(
-      libraryDir.path,
-      SubtitleLibraryService.parsedFolderName,
+    final folders = await SubtitleLibraryService.findWorkSubtitleFolders(
+      libraryDir,
+      workId,
     );
 
-    for (final folderName in possibleWorkFolderNames(workId)) {
-      final folder = Directory(p.join(parsedFolderPath, folderName));
-      if (!await folder.exists()) continue;
-
+    for (final folder in folders) {
       await for (final entity in folder.list(recursive: true)) {
         if (entity is! File) continue;
 
@@ -45,17 +42,6 @@ class SubtitleAvailabilityScanner {
     }
 
     return matchedAudioTitles;
-  }
-
-  static List<String> possibleWorkFolderNames(int workId) {
-    return [
-      'RJ$workId',
-      'RJ0$workId',
-      'BJ$workId',
-      'BJ0$workId',
-      'VJ$workId',
-      'VJ0$workId',
-    ];
   }
 
   static Set<String> collectAudioTitles(List<dynamic> fileTree) {

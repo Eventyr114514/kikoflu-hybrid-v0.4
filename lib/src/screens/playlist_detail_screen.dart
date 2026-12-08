@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../providers/playlist_detail_provider.dart';
 import '../providers/auth_provider.dart';
+import '../providers/local_source_provider.dart';
 import '../providers/playlist_display_provider.dart';
 import '../providers/work_card_display_provider.dart';
 import '../models/playlist.dart';
@@ -24,6 +25,7 @@ import '../utils/age_rating.dart';
 import '../../l10n/app_localizations.dart';
 import '../widgets/confirmation_dialog.dart';
 import '../widgets/age_rating_chip.dart';
+import '../widgets/task_progress_dialog.dart';
 
 class PlaylistDetailScreen extends ConsumerStatefulWidget {
   final String playlistId;
@@ -56,6 +58,31 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  /// 歌单详情刷新：带进度/结果弹窗；离线时只重读快照，不碰 one 站。
+  Future<void> _refreshDetail() async {
+    final controller = showTaskProgress(context, title: '刷新歌单详情');
+    try {
+      controller.update(phase: '加载歌单', message: '正在读取歌单信息与作品…');
+      final notifier =
+          ref.read(playlistDetailProvider(widget.playlistId).notifier);
+      await notifier.refresh();
+      final now = ref.read(playlistDetailProvider(widget.playlistId));
+      if (now.error != null && now.metadata == null && now.works.isEmpty) {
+        controller.fail(now.error!);
+        return;
+      }
+      if (now.fromSnapshot) {
+        controller.finish(
+          message: 'one 站不可用，已载入本地快照：${now.works.length} 部作品',
+        );
+      } else {
+        controller.finish(message: '已刷新：${now.works.length} 部作品');
+      }
+    } catch (e) {
+      controller.fail('刷新失败：$e');
+    }
   }
 
   /// 显示删除播放列表确认对话框
@@ -295,26 +322,26 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(playlistDetailProvider(widget.playlistId));
+    final forceLocalOnly = ref.watch(forceLocalOnlyProvider);
+    final readOnly = state.readOnly || forceLocalOnly;
 
     return Scaffold(
       appBar: ScrollableAppBar(
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            onPressed: () {
-              ref
-                  .read(playlistDetailProvider(widget.playlistId).notifier)
-                  .refresh();
-            },
+            onPressed: _refreshDetail,
             tooltip: S.of(context).refresh,
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddWorksDialog,
-        tooltip: S.of(context).addWorks,
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: readOnly
+          ? null
+          : FloatingActionButton(
+              onPressed: _showAddWorksDialog,
+              tooltip: S.of(context).addWorks,
+              child: const Icon(Icons.add),
+            ),
       body: ScrollNotificationObserver(
         child: _buildBody(state),
       ),
@@ -347,9 +374,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
             ),
             const SizedBox(height: 24),
             ElevatedButton.icon(
-              onPressed: () => ref
-                  .read(playlistDetailProvider(widget.playlistId).notifier)
-                  .refresh(),
+              onPressed: _refreshDetail,
               icon: const Icon(Icons.refresh),
               label: Text(S.of(context).retry),
             ),
@@ -372,6 +397,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     final notifier =
         ref.read(playlistDetailProvider(widget.playlistId).notifier);
     final isOwner = state.metadata?.userName == auth.userName;
+    final canEdit = isOwner && !state.readOnly;
     final layoutType = ref.watch(playlistDisplayProvider);
     final isMasonry = layoutType == PlaylistLayoutType.masonry;
     final isLandscape =
@@ -397,11 +423,14 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       padding: EdgeInsets.all(contentPadding),
       physics: ScrollOptimization.physics,
       sliversBefore: [
+        if (state.fromSnapshot)
+          _buildOfflineBanner(state),
         if (state.metadata != null)
           _buildMetadataSection(
             state.metadata!,
             auth.userName,
             isMasonry: isMasonry,
+            readOnly: state.readOnly,
           ),
       ],
       isInitialLoading:
@@ -411,7 +440,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       hasMore: state.hasMore,
       error: null,
       loadMoreError: null,
-      onRefresh: notifier.refresh,
+      onRefresh: _refreshDetail,
       pagination: VirtualizedPagination(
         currentPage: state.currentPage,
         pageSize: state.pageSize,
@@ -421,7 +450,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         onPreviousPage: notifier.previousPage,
         onNextPage: notifier.nextPage,
         onGoToPage: notifier.goToPage,
-        nextPageOnOverscroll: true,
+        nextPageOnOverscroll: !state.readOnly,
         scrollDuration: const Duration(milliseconds: 500),
         scrollCurve: Curves.easeInOut,
         padding: EdgeInsets.fromLTRB(
@@ -431,7 +460,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           24,
         ),
       ),
-      onRetry: notifier.refresh,
+      onRetry: _refreshDetail,
       onPrefetch: (works) => prefetchWorkCovers(
         context,
         works,
@@ -445,7 +474,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Icon(
-              Icons.music_note,
+              state.fromSnapshot ? Icons.cloud_off : Icons.music_note,
               size: 64,
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
@@ -456,7 +485,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              S.of(context).playlistNoWorksDescription,
+              state.fromSnapshot
+                  ? '这个歌单的作品还没有入库。联网后同步快照，或先把作品下载进本地库。'
+                  : S.of(context).playlistNoWorksDescription,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
@@ -468,7 +499,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
       itemBuilder: (context, work, index) => isMasonry
           ? _buildPlaylistWorkCardMasonry(
               work,
-              isOwner,
+              canEdit,
               crossAxisCount: crossAxisCount,
             )
           : Padding(
@@ -476,7 +507,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               child: _buildPlaylistWorkCard(
                 work,
-                isOwner,
+                canEdit,
                 auth.host,
                 auth.token,
               ),
@@ -484,16 +515,56 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
     );
   }
 
+  Widget _buildOfflineBanner(PlaylistDetailState state) {
+    final at = state.snapshotAt;
+    final timeText = at == null
+        ? '时间未知'
+        : '${at.year}-${at.month.toString().padLeft(2, '0')}-'
+            '${at.day.toString().padLeft(2, '0')} '
+            '${at.hour.toString().padLeft(2, '0')}:'
+            '${at.minute.toString().padLeft(2, '0')}';
+    return SliverToBoxAdapter(
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.tertiaryContainer,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              Icons.cloud_off,
+              size: 18,
+              color: Theme.of(context).colorScheme.onTertiaryContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                '离线快照 · 只读 · 保存于 $timeText',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onTertiaryContainer,
+                    ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildMetadataSection(
     Playlist metadata,
     String currentUserName, {
     required bool isMasonry,
+    bool readOnly = false,
   }) {
     return SliverToBoxAdapter(
       child: PlaylistMetadataSection(
         metadata: metadata,
         isOwner: metadata.userName == currentUserName,
         isMasonry: isMasonry,
+        readOnly: readOnly,
         onToggleLayout: () =>
             ref.read(playlistDisplayProvider.notifier).toggleLayout(),
         onEdit: () => _showEditDialog(metadata),

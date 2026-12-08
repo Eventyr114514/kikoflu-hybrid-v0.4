@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../l10n/app_localizations.dart';
+import '../utils/page_size_options.dart';
 import 'common_input_dialog.dart';
 
 /// 通用分页控制栏组件
@@ -35,6 +36,12 @@ class PaginationBar extends StatefulWidget {
   /// 到底提示文字
   final String? endMessage;
 
+  /// 可选的每页数量；为空时不显示切换入口
+  final List<int> pageSizeOptions;
+
+  /// 用户切换每页数量时回调；为空时不显示切换入口
+  final ValueChanged<int>? onPageSizeChanged;
+
   const PaginationBar({
     super.key,
     required this.currentPage,
@@ -47,6 +54,8 @@ class PaginationBar extends StatefulWidget {
     this.onGoToPage,
     this.onScrollToTop,
     this.endMessage,
+    this.pageSizeOptions = kPageSizeOptions,
+    this.onPageSizeChanged,
   });
 
   @override
@@ -54,34 +63,117 @@ class PaginationBar extends StatefulWidget {
 }
 
 class _PaginationBarState extends State<PaginationBar> {
-  int get _maxPage =>
-      widget.totalCount > 0 ? (widget.totalCount / widget.pageSize).ceil() : 1;
+  int get _maxPage => widget.totalCount > 0 && widget.pageSize > 0
+      ? (widget.totalCount / widget.pageSize).ceil()
+      : 1;
 
-  /// 构建到底提示
-  Widget _buildEndMessage() {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.check_circle_outline,
-            size: 16,
+  /// 构建到底提示（不含外层容器，便于和每页数量入口共用底栏）
+  Widget _buildEndMessageContent() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          Icons.check_circle_outline,
+          size: 16,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 8),
+        Text(
+          widget.endMessage ?? S.of(context).reachedEnd,
+          style: TextStyle(
             color: Theme.of(context).colorScheme.onSurfaceVariant,
+            fontSize: 14,
           ),
-          const SizedBox(width: 8),
-          Text(
-            widget.endMessage ?? S.of(context).reachedEnd,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPageInfoRow() {
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
+      runSpacing: 6,
+      children: [
+        Text(
+          S.of(context).pageNOfTotal(widget.currentPage, _maxPage),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurface,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: Text(
+            S.of(context).totalNItems(widget.totalCount),
             style: TextStyle(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
-              fontSize: 14,
+              fontSize: 11,
             ),
           ),
-        ],
+        ),
+        if (widget.onPageSizeChanged != null) _buildPageSizeMenu(),
+      ],
+    );
+  }
+
+  /// 每页数量入口。只由调用方显式开启，避免影响其他复用此栏的页面。
+  Widget _buildPageSizeMenu() {
+    final enabled = !widget.isLoading;
+    return PopupMenuButton<int>(
+      enabled: enabled,
+      tooltip: S.of(context).pageSizeSettings,
+      onSelected: (value) {
+        if (value != widget.pageSize) {
+          widget.onPageSizeChanged?.call(value);
+        }
+      },
+      itemBuilder: (context) => [
+        for (final value in widget.pageSizeOptions)
+          PopupMenuItem<int>(
+            value: value,
+            child: Text(S.of(context).pageSizeCurrent(value)),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: Theme.of(context).colorScheme.outlineVariant,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              S.of(context).pageSizeCurrent(widget.pageSize),
+              style: TextStyle(
+                color: enabled
+                    ? Theme.of(context).colorScheme.onSurface
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(width: 2),
+            Icon(
+              Icons.arrow_drop_down,
+              size: 16,
+              color: enabled
+                  ? Theme.of(context).colorScheme.onSurfaceVariant
+                  : Theme.of(
+                      context,
+                    ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -99,10 +191,9 @@ class _PaginationBarState extends State<PaginationBar> {
       size: 18,
       color: enabled
           ? Theme.of(context).colorScheme.onPrimaryContainer
-          : Theme.of(context)
-              .colorScheme
-              .onSurfaceVariant
-              .withValues(alpha: 0.5),
+          : Theme.of(
+              context,
+            ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
     );
 
     final textWidget = Text(
@@ -111,10 +202,9 @@ class _PaginationBarState extends State<PaginationBar> {
         fontSize: 13,
         color: enabled
             ? Theme.of(context).colorScheme.onPrimaryContainer
-            : Theme.of(context)
-                .colorScheme
-                .onSurfaceVariant
-                .withValues(alpha: 0.5),
+            : Theme.of(
+                context,
+              ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
       ),
     );
 
@@ -204,11 +294,10 @@ class _PaginationBarState extends State<PaginationBar> {
 
   @override
   Widget build(BuildContext context) {
-    // 如果总数小于等于一页的大小，显示到底提示
-    if (widget.totalCount <= widget.pageSize) {
-      return _buildEndMessage();
-    }
+    final showPager = widget.totalCount > widget.pageSize;
+    final showPageSize = widget.onPageSizeChanged != null;
 
+    // 只有一页时也保留每页数量入口，否则用户必须回设置页才能改。
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
       decoration: BoxDecoration(
@@ -218,64 +307,36 @@ class _PaginationBarState extends State<PaginationBar> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 页码和总数信息
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                S.of(context).pageNOfTotal(widget.currentPage, _maxPage),
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
+          if (showPager) _buildPageInfoRow() else _buildEndMessageContent(),
+          if (!showPager && showPageSize) ...[
+            const SizedBox(height: 10),
+            _buildPageSizeMenu(),
+          ],
+          if (showPager) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _buildPageButton(
+                  icon: Icons.chevron_left,
+                  label: S.of(context).previousPage,
+                  enabled: widget.currentPage > 1 && !widget.isLoading,
+                  onPressed: widget.onPreviousPage,
                 ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(4),
+                _buildPageJumpButton(),
+                _buildPageButton(
+                  label: S.of(context).nextPage,
+                  icon: Icons.chevron_right,
+                  enabled: widget.hasMore && !widget.isLoading,
+                  iconOnRight: true,
+                  onPressed: widget.onNextPage,
                 ),
-                child: Text(
-                  S.of(context).totalNItems(widget.totalCount),
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontSize: 11,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-
-          // 按钮组
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // 上一页
-              _buildPageButton(
-                icon: Icons.chevron_left,
-                label: S.of(context).previousPage,
-                enabled: widget.currentPage > 1 && !widget.isLoading,
-                onPressed: widget.onPreviousPage,
-              ),
-              const SizedBox(width: 8),
-
-              // 跳转输入
-              _buildPageJumpButton(),
-              const SizedBox(width: 8),
-
-              // 下一页
-              _buildPageButton(
-                label: S.of(context).nextPage,
-                icon: Icons.chevron_right,
-                enabled: widget.hasMore && !widget.isLoading,
-                iconOnRight: true,
-                onPressed: widget.onNextPage,
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
       ),
     );

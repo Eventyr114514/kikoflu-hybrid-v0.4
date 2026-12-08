@@ -12,6 +12,7 @@ class PlaylistMetadataSection extends StatelessWidget {
     required this.onToggleLayout,
     required this.onEdit,
     required this.onDelete,
+    this.readOnly = false,
   });
 
   final Playlist metadata;
@@ -20,6 +21,7 @@ class PlaylistMetadataSection extends StatelessWidget {
   final VoidCallback onToggleLayout;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +71,7 @@ class PlaylistMetadataSection extends StatelessWidget {
               _PlaylistMetadataActions(
                 isOwner: isOwner,
                 isMasonry: isMasonry,
+                readOnly: readOnly,
                 onToggleLayout: onToggleLayout,
                 onEdit: onEdit,
                 onDelete: onDelete,
@@ -157,6 +160,7 @@ class _PlaylistMetadataActions extends StatelessWidget {
     required this.onToggleLayout,
     required this.onEdit,
     required this.onDelete,
+    this.readOnly = false,
   });
 
   final bool isOwner;
@@ -164,6 +168,7 @@ class _PlaylistMetadataActions extends StatelessWidget {
   final VoidCallback onToggleLayout;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -180,20 +185,21 @@ class _PlaylistMetadataActions extends StatelessWidget {
               : S.of(context).playlistDisplayFormatMasonry,
           visualDensity: VisualDensity.compact,
         ),
-        if (isOwner)
+        if (isOwner && !readOnly)
           IconButton(
             onPressed: onEdit,
             icon: const Icon(Icons.edit_outlined),
             tooltip: S.of(context).edit,
             visualDensity: VisualDensity.compact,
           ),
-        IconButton(
-          onPressed: onDelete,
-          icon: const Icon(Icons.delete_outline),
-          tooltip: isOwner ? S.of(context).delete : S.of(context).unfavorite,
-          visualDensity: VisualDensity.compact,
-          color: Theme.of(context).colorScheme.error,
-        ),
+        if (!readOnly)
+          IconButton(
+            onPressed: onDelete,
+            icon: const Icon(Icons.delete_outline),
+            tooltip: isOwner ? S.of(context).delete : S.of(context).unfavorite,
+            visualDensity: VisualDensity.compact,
+            color: Theme.of(context).colorScheme.error,
+          ),
       ],
     );
   }

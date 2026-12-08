@@ -5,7 +5,9 @@ import 'package:equatable/equatable.dart';
 
 import '../models/work.dart';
 import '../services/kikoeru_api_service.dart' hide kikoeruApiServiceProvider;
+import '../services/local_source_service.dart';
 import '../providers/works_provider.dart';
+import '../providers/local_source_provider.dart';
 import '../models/sort_options.dart';
 import 'auth_provider.dart';
 import 'settings_provider.dart';
@@ -195,6 +197,19 @@ class SearchResultNotifier extends StateNotifier<SearchResultState> {
     }
   }
 
+  Future<Map<String, dynamic>> _searchLocal(int page) async {
+    final result = await LocalSourceService.instance.searchWorks(
+      keyword: state.keyword,
+      page: page,
+      order: state.sortOption.value,
+      sort: state.sortDirection.value,
+    );
+    if (result == null) {
+      throw Exception('one 站不可达，本地库搜索也失败');
+    }
+    return result;
+  }
+
   Future<void> loadResults({
     int? targetPage,
     bool append = false,
@@ -214,41 +229,58 @@ class SearchResultNotifier extends StateNotifier<SearchResultState> {
 
     try {
       Map<String, dynamic> result;
+      var localUsed = false;
       const serverSubtitleParam = 0;
+      final forceLocal = _ref.read(forceLocalOnlyProvider);
 
-      if (state.searchParams?.containsKey('vaId') == true) {
-        result = await _apiService.getWorksByVa(
-          vaId: state.searchParams!['vaId'],
-          page: page,
-          pageSize: state.pageSize,
-          order: state.sortOption.value,
-          sort: state.sortDirection.value,
-          subtitle: serverSubtitleParam,
-        );
-      } else if (state.searchParams?.containsKey('tagId') == true) {
-        result = await _apiService.getWorksByTag(
-          tagId: state.searchParams!['tagId'],
-          page: page,
-          pageSize: state.pageSize,
-          order: state.sortOption.value,
-          sort: state.sortDirection.value,
-          subtitle: serverSubtitleParam,
-        );
+      if (forceLocal) {
+        result = await _searchLocal(page);
+        localUsed = true;
       } else {
-        result = await _apiService.searchWorks(
-          keyword: state.keyword,
-          page: page,
-          pageSize: state.pageSize,
-          order: state.sortOption.value,
-          sort: state.sortDirection.value,
-          subtitle: serverSubtitleParam,
-        );
+        try {
+          if (state.searchParams?.containsKey('vaId') == true) {
+            result = await _apiService.getWorksByVa(
+              vaId: state.searchParams!['vaId'],
+              page: page,
+              pageSize: state.pageSize,
+              order: state.sortOption.value,
+              sort: state.sortDirection.value,
+              subtitle: serverSubtitleParam,
+            );
+          } else if (state.searchParams?.containsKey('tagId') == true) {
+            result = await _apiService.getWorksByTag(
+              tagId: state.searchParams!['tagId'],
+              page: page,
+              pageSize: state.pageSize,
+              order: state.sortOption.value,
+              sort: state.sortDirection.value,
+              subtitle: serverSubtitleParam,
+            );
+          } else {
+            result = await _apiService.searchWorks(
+              keyword: state.keyword,
+              page: page,
+              pageSize: state.pageSize,
+              order: state.sortOption.value,
+              sort: state.sortDirection.value,
+              subtitle: serverSubtitleParam,
+            );
+          }
+        } catch (e) {
+          // one 站不可达：回落到本地库关键字搜索
+          result = await _searchLocal(page);
+          localUsed = true;
+        }
       }
 
       if (!_requestGate.isCurrent(requestToken)) return;
 
-      final pageWorks =
-          (result['works'] as List).map((json) => Work.fromJson(json)).toList();
+      final pageWorks = (result['works'] as List)
+          .map((json) {
+            final work = Work.fromJson(json);
+            return localUsed ? work.copyWith(localSource: true) : work;
+          })
+          .toList();
       final rawWorks = mergePagedItems<Work, int>(
         existing: const [],
         incoming: pageWorks,
