@@ -103,17 +103,17 @@ class CardFooterPalette {
 
   /// 主题自动预设色。
   ///
-  /// 深色主题下，在线与本地卡片都使用低亮度“墨/炭”家族；
-  /// 浅色主题下，两者都使用高亮度“纸/米”家族。
-  /// 同族内再用冷暖、明度和主题色相区分音源，并配合字幕标签的绿/红，
-  /// 保证不靠“一深一浅”也能一眼看出在线还是本地。
+  /// 在线卡保持基准：深色近黑，浅色近白。
+  /// 本地卡用灰阶偏移区分：深色主题把本地底色提亮成深灰，形成黑/灰对比；
+  /// 浅色主题把本地底色压暗成暖浅灰，形成白/浅灰对比。
+  /// 两者再叠加少量主题色相，避免卡片完全无彩色。
   static List<CardFooterPresetColor> presetOptions(
     ColorScheme colorScheme, {
     required bool localSource,
   }) {
     final isDark = colorScheme.brightness == Brightness.dark;
     final base = localSource
-        ? (isDark ? const Color(0xFF242A2E) : const Color(0xFFFFFBF5))
+        ? (isDark ? const Color(0xFF3A4145) : const Color(0xFFE2D7CC))
         : (isDark ? const Color(0xFF101619) : const Color(0xFFF2F7F8));
 
     // 深色卡片使用 container 色（本身就是低亮度），浅色卡片使用 primary 等
@@ -128,8 +128,9 @@ class CardFooterPalette {
         ? colorScheme.tertiaryContainer
         : colorScheme.tertiary;
 
+    // 本地卡只用更轻的染色，保留灰阶观感；在线卡继续使用原来的染色强度。
     final strengths = localSource
-        ? (primary: 0.14, secondary: 0.12, tertiary: 0.13)
+        ? (primary: 0.10, secondary: 0.09, tertiary: 0.10)
         : (primary: 0.24, secondary: 0.20, tertiary: 0.22);
 
     return [

@@ -70,6 +70,52 @@ void main() {
     }
   });
 
+  test('local presets use a gray offset from the unchanged online base', () {
+    for (final brightness in Brightness.values) {
+      final colorScheme = ColorScheme.fromSeed(
+        seedColor: const Color(0xFF146683),
+        brightness: brightness,
+      );
+      final online = CardFooterPalette.presetOptions(
+        colorScheme,
+        localSource: false,
+      );
+      final local = CardFooterPalette.presetOptions(
+        colorScheme,
+        localSource: true,
+      );
+
+      final onlineNeutral = online
+          .firstWhere((option) => option.preset == CardFooterPreset.neutral)
+          .color;
+      final localNeutral = local
+          .firstWhere((option) => option.preset == CardFooterPreset.neutral)
+          .color;
+
+      if (brightness == Brightness.dark) {
+        expect(onlineNeutral, const Color(0xFF101619));
+        expect(localNeutral, const Color(0xFF3A4145));
+        for (var i = 0; i < online.length; i++) {
+          expect(
+            local[i].color.computeLuminance(),
+            greaterThan(online[i].color.computeLuminance()),
+            reason: 'dark local should read as gray: ${online[i].preset}',
+          );
+        }
+      } else {
+        expect(onlineNeutral, const Color(0xFFF2F7F8));
+        expect(localNeutral, const Color(0xFFE2D7CC));
+        for (var i = 0; i < online.length; i++) {
+          expect(
+            local[i].color.computeLuminance(),
+            lessThan(online[i].color.computeLuminance()),
+            reason: 'light local should read as light gray: ${online[i].preset}',
+          );
+        }
+      }
+    }
+  });
+
   test('subtitle badges use green online and red local', () {
     expect(
       WorkSourceBadgeColors.subtitle(isLocal: false),
