@@ -21,7 +21,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
   static final Uri _repoUri = Uri.parse('https://github.com/pa-jesusf/KikoFlu');
 
   /// 本作仓库。仓库名沿用 V0.4（保持旧 Release / 链接可用），
-  /// 内容与最新版本已更新到 V0.5。
+  /// 内容与最新版本已更新到 V0.5.1。
   static const String _myRepoUrl =
       'https://github.com/Eventyr114514/kikoflu-hybrid-v0.4';
   static const String _baseProjectVersion = '3.8.2';

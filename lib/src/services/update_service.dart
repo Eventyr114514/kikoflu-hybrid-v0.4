@@ -34,7 +34,7 @@ class UpdateService {
   static const String _originalRelease =
       'https://github.com/pa-jesusf/KikoFlu/releases/latest';
 
-  /// 本作仓库。仓库名沿用 V0.4 以保持旧链接可用，Release 内容到 V0.5。
+  /// 本作仓库。仓库名沿用 V0.4 以保持旧链接可用，Release 内容到 V0.5.1。
   static const String _myRepoApi =
       'https://api.github.com/repos/Eventyr114514/kikoflu-hybrid-v0.4/releases/latest';
   static const String _myRepoRelease =

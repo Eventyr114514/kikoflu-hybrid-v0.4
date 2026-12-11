@@ -1,11 +1,11 @@
-# scripts（FluH V0.5 维护脚本）
+# scripts（FluH V0.5.1 维护脚本）
 
 这些脚本是 Windows 便携包的辅助入口，不是客户端运行所必需。
 
 ```text
-FluH V0.5\
+FluH V0.5.1\
 ├─ KikoFlu.exe
-├─ 启动 FluH V0.5.bat
+├─ 启动 FluH V0.5.1.bat
 ├─ launcher.ps1
 ├─ Kikoeru\
 │  └─ kikoeru-express.exe

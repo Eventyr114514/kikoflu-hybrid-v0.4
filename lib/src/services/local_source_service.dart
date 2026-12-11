@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:path/path.dart' as p;
@@ -366,6 +367,10 @@ class LocalSourceService {
   // ---------------------------------------------------------------- 数据
 
   /// 返回与 one 站 `/api/works` 相同结构：{works: [...], pagination: {...}}
+  ///
+  /// Kikoeru 的 pageSize 由服务端 config.json 决定，会忽略请求里的 pageSize。
+  /// 首页设置允许 20/40/60/100，所以这里按服务端实际 pageSize 取多页，
+  /// 再切出调用方要的那一页，保证“每页显示 N 条”不是只改了个标签。
   Future<Map<String, dynamic>?> fetchWorks({
     int page = 1,
     int pageSize = 40,
@@ -382,12 +387,137 @@ class LocalSourceService {
     if (base == null) return null;
     final token = await ensureToken();
     if (token == null) return null;
+
+    final requestedPage = math.max(1, page);
+    final requestedPageSize = math.max(1, pageSize);
+    final startItem = (requestedPage - 1) * requestedPageSize;
+
+    // Kikoeru 当前默认 12；先用它估算起始服务端页，再以响应里的
+    // pagination.pageSize 为准重算。这样以后服务端改 pageSize 也不会错位。
+    const assumedServerPageSize = 12;
+    var serverPageSize = assumedServerPageSize;
+    var startServerPage = startItem ~/ serverPageSize + 1;
+    var firstPage = await _fetchWorkPage(
+      base: base,
+      token: token,
+      serverPage: startServerPage,
+      requestedPageSize: requestedPageSize,
+      order: order,
+      sort: sort,
+    );
+    if (firstPage == null) return null;
+
+    final firstPagination = firstPage['pagination'] as Map<String, dynamic>?;
+    final reportedPageSize = _readOptionalInt(firstPagination?['pageSize']);
+    if (reportedPageSize != null && reportedPageSize > 0) {
+      serverPageSize = reportedPageSize;
+    }
+
+    final totalCount =
+        _readOptionalInt(firstPagination?['totalCount']) ??
+            (firstPage['works'] as List<dynamic>? ?? const []).length;
+    final maxServerPage = math.max(
+      1,
+      (totalCount + serverPageSize - 1) ~/ serverPageSize,
+    );
+    final recalculatedStart = startItem ~/ serverPageSize + 1;
+    if (recalculatedStart != startServerPage) {
+      startServerPage = recalculatedStart;
+      firstPage = await _fetchWorkPage(
+        base: base,
+        token: token,
+        serverPage: startServerPage,
+        requestedPageSize: requestedPageSize,
+        order: order,
+        sort: sort,
+      );
+      if (firstPage == null) return null;
+    }
+
+    // 请求页已经超过总页数：不再打服务端，直接返回空页。
+    if (startServerPage > maxServerPage) {
+      return {
+        'works': const <dynamic>[],
+        'pagination': {
+          'currentPage': requestedPage,
+          'pageSize': requestedPageSize,
+          'totalCount': totalCount,
+        },
+      };
+    }
+
+    final endServerPage = math.min(
+      maxServerPage,
+      ((startItem + requestedPageSize - 1) ~/ serverPageSize) + 1,
+    );
+
+    final pages = <int, Map<String, dynamic>>{startServerPage: firstPage};
+    if (endServerPage > startServerPage) {
+      final remainingPages = <int>[
+        for (var p = startServerPage + 1; p <= endServerPage; p++) p,
+      ];
+      final remaining = await Future.wait(
+        remainingPages.map(
+          (p) => _fetchWorkPage(
+            base: base!,
+            token: token,
+            serverPage: p,
+            requestedPageSize: requestedPageSize,
+            order: order,
+            sort: sort,
+          ),
+        ),
+      );
+      for (var i = 0; i < remainingPages.length; i++) {
+        final data = remaining[i];
+        if (data == null) return null;
+        pages[remainingPages[i]] = data;
+      }
+    }
+
+    final allWorks = <dynamic>[];
+    for (var p = startServerPage; p <= endServerPage; p++) {
+      allWorks.addAll(pages[p]?['works'] as List<dynamic>? ?? const []);
+    }
+    final combinedStartItem = (startServerPage - 1) * serverPageSize;
+    final sliceStart = math.max(0, startItem - combinedStartItem);
+    final sliceEnd = math.min(
+      allWorks.length,
+      sliceStart + requestedPageSize,
+    );
+    final sliced = sliceStart >= allWorks.length
+        ? const <dynamic>[]
+        : allWorks.sublist(sliceStart, sliceEnd);
+
+    DiagLog.add(
+      '[local] works p$requestedPage -> ${sliced.length} 条 '
+      '(请求 $requestedPageSize/页, 服务端 $serverPageSize/页, '
+      'server p$startServerPage-$endServerPage, 总 $totalCount)',
+    );
+    return {
+      'works': sliced,
+      'pagination': {
+        'currentPage': requestedPage,
+        'pageSize': requestedPageSize,
+        'totalCount': totalCount,
+      },
+    };
+  }
+
+  Future<Map<String, dynamic>?> _fetchWorkPage({
+    required String base,
+    required String token,
+    required int serverPage,
+    required int requestedPageSize,
+    required String order,
+    required String sort,
+  }) async {
     try {
       final r = await _client.get<String>(
         '$base/api/works',
         queryParameters: {
-          'page': page,
-          'pageSize': pageSize,
+          'page': serverPage,
+          'pageSize': requestedPageSize,
           'order': order,
           'sort': sort,
         },
@@ -398,21 +528,28 @@ class LocalSourceService {
       );
       if (r.statusCode != 200) {
         _log.captureOutput('[LocalSource] works ${r.statusCode}');
-        DiagLog.add('[local] works HTTP ${r.statusCode}');
+        DiagLog.add('[local] works HTTP ${r.statusCode} serverPage=$serverPage');
         return null;
       }
       final data = jsonDecode(r.data ?? '{}');
       if (data is Map<String, dynamic>) {
         final count = (data['works'] as List<dynamic>?)?.length ?? 0;
-        DiagLog.add('[local] works p$page -> $count 条 ($base)');
+        DiagLog.add('[local] works server p$serverPage -> $count 条 ($base)');
         return data;
       }
       return null;
     } catch (e) {
       _log.captureOutput('[LocalSource] fetchWorks 失败: $e');
-      DiagLog.add('[local] works 异常: $e');
+      DiagLog.add('[local] works 异常 serverPage=$serverPage: $e');
       return null;
     }
+  }
+
+  int? _readOptionalInt(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
   }
 
   /// 本地已入库作品 id 集合（一次性拉全量，离线歌单只展示这些作品）。

@@ -292,6 +292,25 @@ class _VirtualizedSliverCollectionState<T>
     if (_ownsController) _controller.dispose();
   }
 
+  /// 分页瀑布流必须把“当前页”全部布局出来，maxScrollExtent 才是精确值。
+  /// 否则 SliverMasonryGrid 只按已布局子项的平均高度估算，滚轮会停在一个
+  /// 假的底部；拖动滚动条再强制布局后，extent 才被修正并出现跳帧。
+  ///
+  /// 1000 是保守的单卡高度预算：按“页大小 × 1000”覆盖整页总高度，
+  /// 3 列或 2 列时都足够覆盖当前页（最多 100 条）；不能用 infinity，
+  /// 否则语义树会拿到非有限 rect 并触发 Flutter 断言。
+  double get _effectiveCacheExtent {
+    if (widget.layout == VirtualizedCollectionLayout.masonry &&
+        widget.pagination != null) {
+      final pageSize = widget.pagination!.pageSize;
+      final pageBudget = pageSize > 0 ? pageSize * 1000.0 : 0.0;
+      return pageBudget > widget.cacheExtent
+          ? pageBudget
+          : widget.cacheExtent;
+    }
+    return widget.cacheExtent;
+  }
+
   void _handleScroll() {
     // Visible-item reporting needs frame-level updates. Prefetch-only feeds are
     // driven by mount changes and one final inspection when scrolling stops.
@@ -454,7 +473,7 @@ class _VirtualizedSliverCollectionState<T>
   Future<void> _changePage(
     VirtualizedPagination pagination,
     FutureOr<void> Function()? callback, {
-    bool waitForResultBeforeScroll = false,
+    bool waitForResultBeforeScroll = true,
   }) async {
     if (callback == null || _pageRequestInFlight) return;
     setState(() => _pageRequestInFlight = true);
@@ -699,7 +718,7 @@ class _VirtualizedSliverCollectionState<T>
     Widget scrollView = CustomScrollView(
       key: widget.pageStorageKey,
       controller: _controller,
-      cacheExtent: widget.cacheExtent,
+      cacheExtent: _effectiveCacheExtent,
       physics: widget.physics,
       slivers: [
         ...widget.sliversBefore,

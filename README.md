@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="assets/icons/app_icon_opaque.png" alt="KikoFlu Hybrid V0.5" width="120" height="120">
+  <img src="assets/icons/app_icon_opaque.png" alt="KikoFlu Hybrid V0.5.1" width="120" height="120">
 </p>
 
-# KikoFlu Hybrid V0.5
+# KikoFlu Hybrid V0.5.1
 
-**FluH V0.5 · Windows 本地音声库客户端**
+**FluH V0.5.1 · Windows 本地音声库客户端**
 
 **asmr.one 在线 · Kikoeru 本地建库 · 局域网共享 · 本地字幕库**
 
@@ -12,7 +12,7 @@
 非官方改版，不代表上游项目。  
 本人知识储备有限，99%都是用deepseek帮忙做的，随缘更新
 
-![status](https://img.shields.io/badge/status-V0.5-2ea44f)
+![status](https://img.shields.io/badge/status-V0.5.1-2ea44f)
 ![platform](https://img.shields.io/badge/platform-Windows%20x64-0078d4)
 ![license](https://img.shields.io/badge/license-GPL--3.0-blue)
 
@@ -20,7 +20,7 @@
 
 ## 它是什么
 
-**KikoFlu Hybrid V0.5**（简称 **FluH V0.5**）是一个 Windows 音声客户端：既能连接 **asmr.one（常说的 one 站）** 浏览和播放作品，也能把电脑上的音声文件夹建成自己的本地库。名字里的“Hybrid”指在线与本地两种用法可以在同一个客户端里并存。
+**KikoFlu Hybrid V0.5.1**（简称 **FluH V0.5.1**）是一个 Windows 音声客户端：既能连接 **asmr.one（常说的 one 站）** 浏览和播放作品，也能把电脑上的音声文件夹建成自己的本地库。名字里的“Hybrid”指在线与本地两种用法可以在同一个客户端里并存。
 
 原版 KikoFlu 已经支持 asmr.one 和自建 Kikoeru 服务器。本改版保留这些能力，并补上了原版没有的一套本地使用方式：
 
@@ -63,7 +63,13 @@
 - 默认账号是 `admin`，默认密码也是 `admin`，首次使用请修改密码；
 - 需要电脑和手机在同一网络，并允许程序通过防火墙。
 
-## V0.5 这一版改了什么
+## V0.5.1 修复
+
+- **每页条数真正生效**：不再被本地 Kikoeru 固定的 `pageSize=12` 截断，选 20 条就显示 20 条；在线与本地合并后也会按所选条数截断。
+- **首页滚轮不再卡在假底部**：瀑布流会先预布局整页卡片，滚轮不会再停在偏小的估算高度；拖动虚拟滚动条经过原卡点时也不会再跳帧。
+- **崩溃问题只定位、未修改**：已确认是 Flutter Windows 引擎的无障碍节点空指针，修复点只能在引擎层或关闭 UIA；本版不做高风险改动，详见 `RELEASE_NOTES_V0.5.1.md`。
+
+## V0.5 新增与调整
 
 ### 预览卡配色会跟着主题走
 
@@ -104,7 +110,7 @@
 
 > 本改版没有重写播放器、字幕、下载、搜索和翻译。下面只列原版没有、或者本改版做成不同使用方式的部分。
 
-| 功能 | 原版 KikoFlu | KikoFlu Hybrid V0.5 |
+| 功能 | 原版 KikoFlu | KikoFlu Hybrid V0.5.1 |
 |---|---|---|
 | asmr.one 在线浏览 / 播放 | 支持 | 保留 |
 | 连接自建 Kikoeru | 支持，需要自己准备服务器并填写地址 | Windows 便携包内置 Kikoeru，添加目录即可建库 |
@@ -182,8 +188,8 @@ Windows 便携包已经带好 Kikoeru。
 ### 便携版使用步骤
 
 1. 下载 Release 中的 Windows 便携包。
-2. 解压到普通目录，例如 `D:\FluH V0.5`，不要放在 `Program Files` 等需要管理员权限的位置。
-3. 双击包内的「启动 FluH V0.5.bat」。
+2. 解压到普通目录，例如 `D:\FluH V0.5.1`，不要放在 `Program Files` 等需要管理员权限的位置。
+3. 双击包内的「启动 FluH V0.5.1.bat」。
 4. 首次启动后进入「设置 → 本地音声库」，添加你自己的音声目录。
 5. 等待 Kikoeru 完成索引，回到首页刷新。
 
@@ -211,7 +217,7 @@ flutter build windows --release --dart-define=FLU_RELEASE=true
 build\windows\x64\runner\Release\
 ```
 
-`FLU_RELEASE=true` 会让客户端使用独立偏好前缀并生成发布版窗口标题。为了从 V0.4 升级时不丢设置，V0.5 仍沿用 `flu.v04.` 前缀；普通调试构建可以不加这个参数。
+`FLU_RELEASE=true` 会让客户端使用独立偏好前缀并生成发布版窗口标题。为了从 V0.4 升级时不丢设置，V0.5.1 仍沿用 `flu.v04.` 前缀；普通调试构建可以不加这个参数。
 
 > 源码仓库不包含 `kikoeru-express.exe`、FFmpeg、FFprobe、libmpv 等运行时二进制。要得到完整便携包，请从 Release 包中取这些文件，或自行准备对应依赖。
 
@@ -229,8 +235,8 @@ third_party/         第三方源码/说明
 LICENSE              GPL-3.0
 THIRD_PARTY_NOTICES.md
                      第三方组件与许可证说明
-RELEASE_NOTES_V0.5.md
-                     V0.5 变更记录
+RELEASE_NOTES_V0.5.1.md
+                     V0.5.1 变更记录
 ```
 
 ## 隐私与数据
@@ -276,6 +282,6 @@ RELEASE_NOTES_V0.5.md
 
 <div align="center">
 
-**KikoFlu Hybrid V0.5** · 本地库、asmr.one、局域网和字幕库，都在一个客户端里。
+**KikoFlu Hybrid V0.5.1** · 本地库、asmr.one、局域网和字幕库，都在一个客户端里。
 
 </div>

@@ -418,19 +418,28 @@ class WorksNotifier extends StateNotifier<WorksState> {
             localPagination?['totalCount'] as int? ?? localWorks.length;
         currentPage = localPagination?['currentPage'] as int? ?? page;
       } else {
-        // 双源合并：one 站条目在前，仅本地独有的条目补在后，按 id 去重
-        final merged = <int, Work>{};
+        // 双源合并：one 站条目在前，按 id 去重；本地独有条目只补足
+        // 当前页剩余名额。这样“每页 N 条”不会因为多源合并变成 N+12。
+        final mergedRemote = <int, Work>{};
         for (final work in remoteWorks) {
-          merged[work.id] = localIds.contains(work.id)
+          mergedRemote[work.id] = localIds.contains(work.id)
               ? work.copyWith(localSource: true)
               : work;
         }
+        final remoteUnique = mergedRemote.values.take(pageSize).toList();
+        final localOnly = <Work>[];
         for (final work in localWorks) {
-          merged.putIfAbsent(work.id, () => work);
+          if (!mergedRemote.containsKey(work.id)) {
+            localOnly.add(work);
+          }
         }
-        works = merged.values.toList();
+        final remainingSlots = pageSize - remoteUnique.length;
+        works = [
+          ...remoteUnique,
+          ...localOnly.take(remainingSlots > 0 ? remainingSlots : 0),
+        ];
         final remotePagination =
-            response?['pagination'] as Map<String, dynamic>?;
+            response['pagination'] as Map<String, dynamic>?;
         totalCount =
             remotePagination?['totalCount'] as int? ?? remoteWorks.length;
         currentPage = remotePagination?['currentPage'] as int? ?? page;

@@ -3,7 +3,7 @@ rem FluH first-run helper (ASCII only). Safe to run repeatedly.
 setlocal enabledelayedexpansion
 
 echo ============================================
-echo  FluH V0.5 - first run check
+echo  FluH V0.5.1 - first run check
 echo ============================================
 
 set "PORT=18891"

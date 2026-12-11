@@ -161,6 +161,49 @@ void main() {
     expect(calls, 1);
   });
 
+  testWidgets('masonry pagination keeps maxScrollExtent exact',
+      (tester) async {
+    final controller = ScrollController();
+    const itemCount = 100;
+    // 单卡 1000px 是保守上限：整页每一条都必须参与布局。
+    final heights = List<double>.filled(itemCount, 1000);
+
+    await tester.pumpWidget(_app(
+      VirtualizedSliverCollection<int>(
+        items: List.generate(itemCount, (index) => index),
+        itemId: (item) => item,
+        controller: controller,
+        layout: VirtualizedCollectionLayout.masonry,
+        masonryCrossAxisCount: 3,
+        masonryMainAxisSpacing: 8,
+        masonryCrossAxisSpacing: 8,
+        showEndIndicator: false,
+        pagination: VirtualizedPagination(
+          currentPage: 1,
+          pageSize: itemCount,
+          totalCount: itemCount,
+          hasMore: false,
+          isLoading: false,
+          scrollToTop: false,
+          onNextPage: () async {},
+        ),
+        itemBuilder: (context, item, index) => SizedBox(
+          key: ValueKey('masonry-page-$item'),
+          height: heights[item],
+        ),
+      ),
+      size: const Size(1280, 720),
+    ));
+    await tester.pump();
+
+    final before = controller.position.maxScrollExtent;
+    controller.jumpTo(before);
+    await tester.pump();
+
+    // 修正前后必须一致；若只按前几行估算，jump 后 extent 会变大。
+    expect(controller.position.maxScrollExtent, closeTo(before, 0.1));
+  });
+
   testWidgets('only viewport-near children are built', (tester) async {
     var builds = 0;
 

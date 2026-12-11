@@ -256,7 +256,7 @@ void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // 发布包沿用 V0.4 起的独立偏好前缀：同一台电脑以前装过 FLU 时，
-  // 旧账号、旧入库目录、旧主题也不会混进发布包；V0.4 → V0.5 升级时
+  // 旧账号、旧入库目录、旧主题也不会混进发布包；V0.4 → V0.5.1 升级时
   // 已有设置也能继续读取。个人版不传这个 define，继续沿用原来的 flutter. 前缀。
   if (const bool.fromEnvironment('FLU_RELEASE', defaultValue: false)) {
     SharedPreferences.setPrefix('flu.v04.');
